@@ -6599,7 +6599,7 @@ Tudo o que escrever aqui fica salvo automaticamente." oninput="cidAnotacoesDirty
 /* LTV (restrito). Segurança real no servidor (ltv.js valida a allowlist); aqui só
    montamos o painel com o que o servidor autorizar. Base = valor_corrida finalizado,
    margem 14% (modelo do deck do Matheus). */
-var _LTV = { cidades:[], meses:[], empresas:[], cidadeSel:'', busca:'', periodo:null, periodoDados:null, periodoLoading:false };
+var _LTV = { cidades:[], meses:[], empresas:[], cacTime:null, cidadeSel:'', busca:'', periodo:null, periodoDados:null, periodoLoading:false };
 function _ltvEsc(s){ return (typeof tfEsc==='function')?tfEsc(s==null?'':String(s)):String(s==null?'':s); }
 function _ltvMoeda(v){ v=Number(v)||0; if(v>=1e6) return 'R$ '+(v/1e6).toFixed(2).replace('.',',')+'M'; if(v>=1e3) return 'R$ '+(v/1e3).toFixed(0)+'k'; return 'R$ '+Math.round(v).toLocaleString('pt-BR'); }
 function _ltvMoedaFull(v){ return 'R$ '+(Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:0}); }
@@ -6615,7 +6615,7 @@ async function initLtv(){
     var r=await fetch('/.netlify/functions/ltv', { method:'POST', headers:{'Content-Type':'application/json','X-Gami-User':(u&&u.id)||'','X-Gami-Token':token} });
     var j=await r.json();
     if(!r.ok || !j.ok){ root.innerHTML='<div style="padding:40px;text-align:center;color:#E24B4A;font-size:13px">'+(j&&j.erro?_ltvEsc(j.erro):'Não consegui carregar.')+'</div>'; return; }
-    _LTV.cidades=j.cidades||[]; _LTV.meses=j.meses||[]; _LTV.empresas=j.empresas||[]; _LTV.cidadeSel=''; _LTV.busca='';
+    var _selAntes=_LTV.cidadeSel; _LTV.cidades=j.cidades||[]; _LTV.meses=j.meses||[]; _LTV.empresas=j.empresas||[]; _LTV.cacTime=j.cac_time||null; _LTV.cidadeSel=_selAntes||''; _LTV.busca='';
     _ltvRender();
   } catch(e){ root.innerHTML='<div style="padding:40px;text-align:center;color:#E24B4A;font-size:13px">Erro: '+_ltvEsc(e.message)+'</div>'; }
 }
@@ -6790,6 +6790,91 @@ function _ltvSecaoCacChurn(){
     +'<div id="ltv-detalhe" style="margin-top:8px"></div>'
     +'</div>';
 }
+// 🎯 CAC DO TIME COMERCIAL (30/11/2026). O time (field sales, vendedores, BDRs) entrou agora e o
+// CRM começou em 26/10. Até outubro quase toda loja nova chegava sozinha, então o CAC antigo
+// (custo ÷ todas as lojas novas) é REFERÊNCIA de "antes do time". Aqui, do 1º mês inteiro do time
+// em diante: custo de VENDAS ÷ ativações creditadas ao time no CRM (mesma regra do CRM).
+function _ltvCacTimeRef(){
+  // referência: mai a out/2026, custo total ÷ lojas novas (abril fica fora: o espelho começa lá)
+  var custo=0, novos=0;
+  _LTV.meses.forEach(function(m){
+    if(_LTV.cidadeSel && m.cidade_slug!==_LTV.cidadeSel) return;
+    if(m.mes<'2026-05' || m.mes>'2026-10') return;
+    if(m.custo!=null){ custo+=Number(m.custo)||0; novos+=m.novos_ativados||0; }
+  });
+  return novos>0 ? { cac: custo/novos, custo: custo, novos: novos } : null;
+}
+function _ltvSalvarCustoSplit(mes){
+  if(!_LTV.cidadeSel) return;
+  var ev=document.getElementById('ltv-cv-'+mes), em=document.getElementById('ltv-cm-'+mes); if(!ev||!em) return;
+  var num=function(x){ return Number(String(x||'0').replace(/\./g,'').replace(',','.')); };
+  var cv=num(ev.value), cm=num(em.value);
+  if(!isFinite(cv)||cv<0||!isFinite(cm)||cm<0){ alert('Valor inválido'); return; }
+  var u=(typeof getUsuarioLogado==='function')?getUsuarioLogado():null; var token=''; try{ token=localStorage.getItem('gami_sessao_token')||''; }catch(e){}
+  ev.disabled=true; em.disabled=true;
+  fetch('/.netlify/functions/ltv',{ method:'POST', headers:{'Content-Type':'application/json','X-Gami-User':(u&&u.id)||'','X-Gami-Token':token}, body:JSON.stringify({ acao:'set_custo', cidade_slug:_LTV.cidadeSel, mes:mes, custo_vendas:cv, custo_mkt:cm }) })
+    .then(function(r){ return r.json(); }).then(function(j){ if(j&&j.ok){ initLtv(); } else { alert((j&&j.erro)||'Falhou'); ev.disabled=false; em.disabled=false; } })
+    .catch(function(){ alert('Erro de conexão'); ev.disabled=false; em.disabled=false; });
+}
+function _ltvSecaoCacTime(){
+  var ct=_LTV.cacTime;
+  var caixa=function(conteudo){ return '<div style="background:var(--card,#fff);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:14px">'+conteudo+'</div>'; };
+  var titulo='<div style="font-size:12px;font-weight:700;color:var(--text2)">🎯 CAC do time comercial</div>';
+  if(!ct) return '';
+  if(ct.erro) return caixa(titulo+'<div style="font-size:11px;color:#E24B4A;margin-top:6px">Não consegui calcular: '+_ltvEsc(ct.erro)+'</div>');
+  var corrente=_ltvMesCorrente();
+  // agrega no escopo (cidade ou rede)
+  var por={};
+  (ct.linhas||[]).forEach(function(l){
+    if(_LTV.cidadeSel && l.cidade_slug!==_LTV.cidadeSel) return;
+    var o=por[l.mes]||(por[l.mes]={ mes:l.mes, cad:0, ativ:0, cv:0, cm:0, ct:0, comV:0, comT:0, cidades:{} });
+    o.cad+=l.cadastros||0; o.ativ+=l.ativacoes||0; o.cidades[l.cidade_slug]=1;
+    if(l.custo_vendas!=null){ o.cv+=l.custo_vendas; o.cm+=(l.custo_mkt||0); o.comV++; }
+    if(l.custo!=null){ o.ct+=l.custo; o.comT++; }
+  });
+  var meses=Object.keys(por).sort();
+  if(_LTV.cidadeSel && meses.indexOf(corrente)<0 && corrente>=ct.inicio) meses.push(corrente), por[corrente]={ mes:corrente, cad:0, ativ:0, cv:0, cm:0, ct:0, comV:0, comT:0, cidades:{} };
+  var nCid=_LTV.cidadeSel?1:9;
+  var editavel=!!_LTV.cidadeSel;
+  var fmt=function(v){ return v!=null?_ltvMoedaFull(v):'<span style="color:var(--text3)">—</span>'; };
+  var rows=meses.map(function(mes){
+    var o=por[mes], aberto=(mes===corrente);
+    var temV=o.comV>0, temT=o.comT>0, parcial=!_LTV.cidadeSel && ((temV && o.comV<nCid) || (temT && o.comT<nCid));
+    var cacTime=(temV && o.ativ>0)?o.cv/o.ativ:null;
+    var cacTot=(temT && o.ativ>0)?o.ct/o.ativ:null;
+    var custoCells;
+    if(editavel){
+      var vv=temV?Math.round(o.cv):'', vm=temV?Math.round(o.cm):'';
+      custoCells='<td style="padding:6px 8px;text-align:right"><input id="ltv-cv-'+mes+'" value="'+vv+'" placeholder="vendas" style="width:76px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:11px;text-align:right;outline:none"></td>'
+        +'<td style="padding:6px 8px;text-align:right;white-space:nowrap"><input id="ltv-cm-'+mes+'" value="'+vm+'" placeholder="mkt" style="width:76px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:11px;text-align:right;outline:none"> <button onclick="_ltvSalvarCustoSplit(\''+mes+'\')" class="btn btn-ghost" style="font-size:10px;padding:3px 7px">salvar</button></td>';
+    } else {
+      custoCells='<td style="padding:6px 8px;text-align:right">'+(temV?_ltvMoedaFull(o.cv):fmt(null))+'</td><td style="padding:6px 8px;text-align:right">'+(temV?_ltvMoedaFull(o.cm):fmt(null))+'</td>';
+    }
+    var obs=aberto?'mês em andamento: o custo fecha no mês seguinte':(!temV&&!temT?'aguardando o custo da Leomara':(parcial?'custo de só '+(o.comV||o.comT)+' de '+nCid+' cidades':''));
+    return '<tr style="border-top:1px solid var(--border)">'
+      +'<td style="padding:6px 8px;font-weight:600;white-space:nowrap">'+_ltvMesNome(mes)+(aberto?' <span style="font-size:9px;color:#B45309">(aberto)</span>':'')+'</td>'
+      +custoCells
+      +'<td style="padding:6px 8px;text-align:right">'+o.cad+'</td>'
+      +'<td style="padding:6px 8px;text-align:right;font-weight:700;color:#0E7AB8">'+o.ativ+'</td>'
+      +'<td style="padding:6px 8px;text-align:right;font-weight:800">'+(cacTime!=null?_ltvMoedaFull(cacTime):'<span style="color:var(--text3)">—</span>')+'</td>'
+      +'<td style="padding:6px 8px;text-align:right">'+(cacTot!=null?_ltvMoedaFull(cacTot):'<span style="color:var(--text3)">—</span>')+'</td>'
+      +'<td style="padding:6px 8px;font-size:10px;color:var(--text3)">'+obs+'</td>'
+      +'</tr>';
+  }).join('');
+  var ref=_ltvCacTimeRef();
+  var refTxt=ref?'Referência <b>antes do time</b> (mai a out/26, custo de vendas + marketing ÷ todas as lojas novas, que chegavam sozinhas em sua maioria): <b>'+_ltvMoedaFull(ref.cac)+'</b> ('+_ltvMoedaFull(ref.custo)+' ÷ '+ref.novos+' lojas).':'';
+  var avisoSql=ct.split?'':'<div style="font-size:10px;color:#B45309;margin-top:6px">⚠️ Para separar vendas e marketing, rode o <b>docs/ltv-cac-time.sql</b> no Supabase (uma vez). Até lá o CAC do time não calcula.</div>';
+  return caixa(
+    '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:6px">'+titulo
+    +'<div style="font-size:10px;color:var(--text3);max-width:420px;text-align:right">A partir de '+_ltvMesNome(ct.inicio)+' (1º mês inteiro com o time e o CRM). '+(editavel?'Lance vendas e marketing do mês e salve.':'Selecione uma cidade para lançar o custo.')+'</div></div>'
+    +'<div style="font-size:11px;color:var(--text2);margin-bottom:8px;line-height:1.5"><b>CAC do time</b> = custo de <b>vendas</b> (salário, comissão e ferramentas do time) ÷ <b>ativações</b> creditadas ao time no CRM (1º pedido confirmado pela Machine, 1 por empresa, a mesma conta da aba Mensal e do Ranking do CRM). <b>CAC total</b> = vendas + marketing ÷ as mesmas ativações.<br>'+refTxt+'</div>'
+    +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">'
+    +'<thead><tr style="background:var(--bg2,#f1f5f9);color:var(--text2)">'
+    +'<th style="padding:7px 8px;text-align:left">Mês</th><th style="padding:7px 8px;text-align:right">Custo vendas</th><th style="padding:7px 8px;text-align:right">Custo marketing</th><th style="padding:7px 8px;text-align:right">Cadastros (CRM)</th><th style="padding:7px 8px;text-align:right">Ativações (CRM)</th><th style="padding:7px 8px;text-align:right">CAC do time</th><th style="padding:7px 8px;text-align:right">CAC total</th><th style="padding:7px 8px;text-align:left"></th></tr></thead>'
+    +'<tbody>'+(rows||'<tr><td colspan="8" style="padding:16px;text-align:center;color:var(--text3)">Ainda sem dados do time.</td></tr>')+'</tbody></table></div>'
+    +avisoSql
+  );
+}
 function _ltvRender(){
   var root=document.getElementById('ltv-root'); if(!root) return;
   var k=_ltvKpis();
@@ -6817,6 +6902,7 @@ function _ltvRender(){
     +  '<div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:6px">📅 Empresas ativas por mês</div>'+_ltvBarAtivas(serie)
     +'</div>'
     +_ltvSecaoCacChurn()
+    +_ltvSecaoCacTime()
     +'<div style="background:var(--card,#fff);border:1px solid var(--border);border-radius:12px;padding:12px 14px">'
     +  '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap">'
     +    '<div style="font-size:12px;font-weight:700;color:var(--text2)">🏢 Parceiros (LTV)</div>'
