@@ -1,3 +1,4 @@
+<!-- v33.62 - SEGURANCA (30/11/2026, varredura no banco): 3 views/MVs derivadas das corridas estavam LEGIVEIS pela chave publica: mv_motoboys_atividade (nome + TELEFONE de 1.382 motoboys), mv_empresas_atividade (2.656 clientes + faturamento) e machine_resumo_diario (receita diaria por cidade). Roteadas pelo proxy (_SUPA_SENSIVEL + TABELAS_LEITURA, com regra de valores). De quebra: os 13 relatorios rel_* e Top da rede liam machine_corridas com a chave publica e voltavam VAZIOS desde o R2 (28/10); agora vao pelo proxy e voltam a ter dado. Lock: docs/seguranca-fechar-machine-derivados.sql -->
 <!-- v33.62 - EMPRESAS (Lista completa): busca por CNPJ/CPF que nao acha na lista AO VIVO da cidade agora procura no CADASTRO COMPLETO da Machine (espelho machine_empresas, todas as cidades, via supaLer) e diz onde a loja esta (outra cidade = troque a cidade; mesma cidade = a Machine nao devolveu na lista ao vivo, clique Atualizar). Caso Suzi: Seu Espeto (Maceio). Tambem corrigida a busca por TELEFONE, que comparava m.telefone (campo inexistente; o item usa m.tel) e nunca achava - 30/11/2026 -->
 <!-- v33.61 - SEGURANCA (30/11/2026): relatorios por intervalo De/Ate (Top clientes e Top motoboys) chamavam empresas_atividade_periodo/motoboys_atividade_periodo DIRETO com a chave publica. Com machine_corridas travada desde o R2 isso voltava VAZIO em silencio; e a RPC seguia executavel pelo anon. Agora as duas estao em _SUPA_SENSIVEL_RPC (interceptor manda pro proxy supabase-read com sessao) e em RPCS_LEITURA. Lock no banco: docs/seguranca-fechar-machine-derivados.sql (tambem fecha mv_empresa_canonica e prospeccao_sinal_machine que ainda abriam pro anon) -->
 <!-- v33.60 - "Testar conexao" dava FALSO ALARME: batia em usuarios_login com a chave publica, que agora esta FECHADA pela blindagem, tomava 401 e rotulava "servidor sobrecarregado / Backend com problema" mesmo com tudo funcionando (caso Gustavo Lopes, assustou e nao logou). Agora 401/403 = "protegido (backend no ar)"; so 5xx/timeout conta como problema. O login em si sempre foi pelo servidor (login.js), nao afetado. SW v23-344. - 09/11/2026 -->
@@ -9938,6 +9939,8 @@ var _SUPA_SENSIVEL = {
   mv_prospeccao_mapa:1, mv_empresas_raiox:1,
   // R2 (Machine): corridas, empresas (tel cliente), condutores (tel motorista, PII)
   machine_corridas:1, machine_empresas:1, machine_condutores:1, machine_sync_log:1,
+  // 30/11/2026: views/MVs derivadas das corridas (mv_motoboys_atividade tinha nome+telefone de motoboy aberto)
+  machine_resumo_diario:1, mv_empresas_atividade:1, mv_motoboys_atividade:1,
   // R3 (PII do time): cadastro, ponto (GPS/IP), config e log de ponto
   pessoas:1, ponto_registros:1, ponto_log_admin:1, ponto_config:1,
   // R4 conteúdo interno: mural e tarefas
@@ -9961,6 +9964,8 @@ var _SUPA_SENSIVEL_RPC = {
   prospeccao_sinal_machine:1, ranking_cidades_mes:1,
   // 30/11/2026: relatórios por intervalo (De/Até); antes iam direto com a chave pública
   empresas_atividade_periodo:1, motoboys_atividade_periodo:1,
+  // 30/11/2026: aba Relatorios e Top da rede (leem machine_corridas; com a chave publica voltavam vazias)
+  rel_corridas_dia_semana:1, rel_crescimento_mom:1, rel_dias_anomalos:1, rel_pico_horario:1, rel_receita_periodo:1, rel_rede_visao_geral:1, rel_saude_cidade:1, rel_taxa_cancelamento:1, rel_ticket_evolucao:1, top_empresas_rede_crescimento:1, top_empresas_rede_volume:1, top_motoboys_rede_crescimento:1, top_motoboys_rede_volume:1,
   // R4 estoque: estoque_vendas devolve nome/telefone de cliente
   estoque_saldo:1, estoque_vendas:1, estoque_dashboard:1, estoque_vitrine:1,
   estoque_distribuicao_cidades:1, estoque_vendas_agrupadas:1,

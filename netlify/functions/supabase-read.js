@@ -23,6 +23,8 @@ const TABELAS_LEITURA = [
   'mv_prospeccao_mapa','mv_empresas_raiox',
   // machine (dados de cliente/corrida)
   'machine_corridas','machine_empresas','machine_condutores','machine_sync_log',
+  // 30/11/2026: views/MVs derivadas das corridas que a chave publica ainda lia
+  'machine_resumo_diario','mv_empresas_atividade','mv_motoboys_atividade',
   // PII / pessoal
   'pessoas','ponto_registros','ponto_log_admin','ponto_config',
   // conteúdo interno
@@ -46,6 +48,9 @@ const RPCS_LEITURA = [
   'prospeccao_sinal_machine','ranking_cidades_mes',
   // 30/11/2026: relatórios por intervalo (De/Até) liam direto com a chave pública
   'empresas_atividade_periodo','motoboys_atividade_periodo',
+  // 30/11/2026: aba Relatorios (rel_*) e Top da rede; leem machine_corridas (vazias desde o R2)
+  'rel_corridas_dia_semana','rel_crescimento_mom','rel_dias_anomalos','rel_pico_horario','rel_receita_periodo','rel_rede_visao_geral','rel_saude_cidade','rel_taxa_cancelamento','rel_ticket_evolucao',
+  'top_empresas_rede_crescimento','top_empresas_rede_volume','top_motoboys_rede_crescimento','top_motoboys_rede_volume',
   // estoque (estoque_vendas devolve nome/telefone de CLIENTE)
   'estoque_saldo','estoque_vendas','estoque_dashboard','estoque_vitrine',
   'estoque_distribuicao_cidades','estoque_vendas_agrupadas',
@@ -59,7 +64,7 @@ const RPCS_LEITURA = [
 // diretoria, gerência, gestor e financeiro recebem os valores. Pros demais níveis o proxy
 // devolve os mesmos dados com os campos de dinheiro zerados (a tela deles já não mostra).
 const { podeVerValores, ocultarValores, chavesAgregadasDeDinheiro, zerarChaves } = require('../lib/valores');
-const TABELAS_COM_VALOR = ['machine_corridas','machine_empresas','machine_condutores','mv_empresas_raiox','mv_prospeccao_mapa','crm_leads'];
+const TABELAS_COM_VALOR = ['machine_resumo_diario','mv_empresas_atividade','mv_motoboys_atividade','machine_corridas','machine_empresas','machine_condutores','mv_empresas_raiox','mv_prospeccao_mapa','crm_leads'];
 const RPCS_COM_VALOR = [
   'acoes_gestor_semana','calendario_demanda_rede','clientes_onboarding','contar_corridas_por_cidade',
   'empresas_ativas_periodos','empresas_atividade_real','empresas_churn_inteligente','empresas_fantasmas',
@@ -68,7 +73,10 @@ const RPCS_COM_VALOR = [
   'metricas_mensais_cidade','metricas_semanais_cidade','motoboys_atividade_real','motoboys_periodo_comparado',
   'prospeccao_sinal_machine','ranking_cidades_mes',
   // 30/11/2026: relatórios por intervalo (De/Até) liam direto com a chave pública
-  'empresas_atividade_periodo','motoboys_atividade_periodo'
+  'empresas_atividade_periodo','motoboys_atividade_periodo',
+  // 30/11/2026: aba Relatorios (rel_*) e Top da rede; leem machine_corridas (vazias desde o R2)
+  'rel_corridas_dia_semana','rel_crescimento_mom','rel_dias_anomalos','rel_pico_horario','rel_receita_periodo','rel_rede_visao_geral','rel_saude_cidade','rel_taxa_cancelamento','rel_ticket_evolucao',
+  'top_empresas_rede_crescimento','top_empresas_rede_volume','top_motoboys_rede_crescimento','top_motoboys_rede_volume'
 ];
 // Devolve { erro: resposta503 } se não deu pra conferir, ou { ocultar: true|false }.
 async function regraDeValores(userId, ehFonteComValor, cors){
