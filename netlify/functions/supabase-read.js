@@ -44,6 +44,8 @@ const RPCS_LEITURA = [
   'empresas_periodo_comparado','empresas_raiox_cidade','indicadores_cidade','mapa_empresas_cidade',
   'metricas_mensais_cidade','metricas_semanais_cidade','motoboys_atividade_real','motoboys_periodo_comparado',
   'prospeccao_sinal_machine','ranking_cidades_mes',
+  // 30/11/2026: relatórios por intervalo (De/Até) liam direto com a chave pública
+  'empresas_atividade_periodo','motoboys_atividade_periodo',
   // estoque (estoque_vendas devolve nome/telefone de CLIENTE)
   'estoque_saldo','estoque_vendas','estoque_dashboard','estoque_vitrine',
   'estoque_distribuicao_cidades','estoque_vendas_agrupadas',
@@ -64,7 +66,9 @@ const RPCS_COM_VALOR = [
   'empresas_pararam_30d','empresas_pararam_60d','empresas_pararam_90d','empresas_pararam_intervalo',
   'empresas_periodo_comparado','empresas_raiox_cidade','indicadores_cidade','mapa_empresas_cidade',
   'metricas_mensais_cidade','metricas_semanais_cidade','motoboys_atividade_real','motoboys_periodo_comparado',
-  'prospeccao_sinal_machine','ranking_cidades_mes'
+  'prospeccao_sinal_machine','ranking_cidades_mes',
+  // 30/11/2026: relatórios por intervalo (De/Até) liam direto com a chave pública
+  'empresas_atividade_periodo','motoboys_atividade_periodo'
 ];
 // Devolve { erro: resposta503 } se não deu pra conferir, ou { ocultar: true|false }.
 async function regraDeValores(userId, ehFonteComValor, cors){

@@ -1,3 +1,4 @@
+<!-- v33.61 - SEGURANCA (30/11/2026): relatorios por intervalo De/Ate (Top clientes e Top motoboys) chamavam empresas_atividade_periodo/motoboys_atividade_periodo DIRETO com a chave publica. Com machine_corridas travada desde o R2 isso voltava VAZIO em silencio; e a RPC seguia executavel pelo anon. Agora as duas estao em _SUPA_SENSIVEL_RPC (interceptor manda pro proxy supabase-read com sessao) e em RPCS_LEITURA. Lock no banco: docs/seguranca-fechar-machine-derivados.sql (tambem fecha mv_empresa_canonica e prospeccao_sinal_machine que ainda abriam pro anon) -->
 <!-- v33.60 - "Testar conexao" dava FALSO ALARME: batia em usuarios_login com a chave publica, que agora esta FECHADA pela blindagem, tomava 401 e rotulava "servidor sobrecarregado / Backend com problema" mesmo com tudo funcionando (caso Gustavo Lopes, assustou e nao logou). Agora 401/403 = "protegido (backend no ar)"; so 5xx/timeout conta como problema. O login em si sempre foi pelo servidor (login.js), nao afetado. SW v23-344. - 09/11/2026 -->
 <!-- v33.59 - PII fora da fonte (e-mails de gate viram HASH): os e-mails de allowlist que ficavam em texto no index (convidados Dealwise + prospeccao Cristina/Micaelle/Vanessa) sairam do codigo. Agora o gate casa por sha256 do e-mail (funcao _sha256Hex sincrona + _emailHash cacheado), mesma pessoa = mesmo hash = mesmo acesso, sem gap (vale ja pras sessoes em cache). Persona de teste e placeholders tambem genericizados. Resta so o e-mail do DONO (jipadigital), que e a trava de super_admin (nao da pra remover sem risco de lockout; e o proprio e-mail da conta). Conta de auditoria somente-leitura reforcada no supabase-write. SW v23-343. - 09/11/2026 -->
 <!-- v33.58 - Novo nivel de acesso SOMENTE-LEITURA para revisao de seguranca: ve as abas pra testar o painel, mas NAO edita e NAO ve valores em R$ (abas de dinheiro nem entram + gate proprio por pessoa_id no servidor). NAO entra em `pessoas`. Provisionado pelo login.js no 1o acesso, sem SQL. SW v23-342. - 09/11/2026 -->
@@ -9957,6 +9958,8 @@ var _SUPA_SENSIVEL_RPC = {
   empresas_periodo_comparado:1, empresas_raiox_cidade:1, indicadores_cidade:1, mapa_empresas_cidade:1,
   metricas_mensais_cidade:1, metricas_semanais_cidade:1, motoboys_atividade_real:1, motoboys_periodo_comparado:1,
   prospeccao_sinal_machine:1, ranking_cidades_mes:1,
+  // 30/11/2026: relatórios por intervalo (De/Até); antes iam direto com a chave pública
+  empresas_atividade_periodo:1, motoboys_atividade_periodo:1,
   // R4 estoque: estoque_vendas devolve nome/telefone de cliente
   estoque_saldo:1, estoque_vendas:1, estoque_dashboard:1, estoque_vitrine:1,
   estoque_distribuicao_cidades:1, estoque_vendas_agrupadas:1,
