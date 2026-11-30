@@ -1,3 +1,4 @@
+<!-- v33.62 - EMPRESAS (Lista completa): busca por CNPJ/CPF que nao acha na lista AO VIVO da cidade agora procura no CADASTRO COMPLETO da Machine (espelho machine_empresas, todas as cidades, via supaLer) e diz onde a loja esta (outra cidade = troque a cidade; mesma cidade = a Machine nao devolveu na lista ao vivo, clique Atualizar). Caso Suzi: Seu Espeto (Maceio). Tambem corrigida a busca por TELEFONE, que comparava m.telefone (campo inexistente; o item usa m.tel) e nunca achava - 30/11/2026 -->
 <!-- v33.61 - SEGURANCA (30/11/2026): relatorios por intervalo De/Ate (Top clientes e Top motoboys) chamavam empresas_atividade_periodo/motoboys_atividade_periodo DIRETO com a chave publica. Com machine_corridas travada desde o R2 isso voltava VAZIO em silencio; e a RPC seguia executavel pelo anon. Agora as duas estao em _SUPA_SENSIVEL_RPC (interceptor manda pro proxy supabase-read com sessao) e em RPCS_LEITURA. Lock no banco: docs/seguranca-fechar-machine-derivados.sql (tambem fecha mv_empresa_canonica e prospeccao_sinal_machine que ainda abriam pro anon) -->
 <!-- v33.60 - "Testar conexao" dava FALSO ALARME: batia em usuarios_login com a chave publica, que agora esta FECHADA pela blindagem, tomava 401 e rotulava "servidor sobrecarregado / Backend com problema" mesmo com tudo funcionando (caso Gustavo Lopes, assustou e nao logou). Agora 401/403 = "protegido (backend no ar)"; so 5xx/timeout conta como problema. O login em si sempre foi pelo servidor (login.js), nao afetado. SW v23-344. - 09/11/2026 -->
 <!-- v33.59 - PII fora da fonte (e-mails de gate viram HASH): os e-mails de allowlist que ficavam em texto no index (convidados Dealwise + prospeccao Cristina/Micaelle/Vanessa) sairam do codigo. Agora o gate casa por sha256 do e-mail (funcao _sha256Hex sincrona + _emailHash cacheado), mesma pessoa = mesmo hash = mesmo acesso, sem gap (vale ja pras sessoes em cache). Persona de teste e placeholders tambem genericizados. Resta so o e-mail do DONO (jipadigital), que e a trava de super_admin (nao da pra remover sem risco de lockout; e o proprio e-mail da conta). Conta de auditoria somente-leitura reforcada no supabase-write. SW v23-343. - 09/11/2026 -->
@@ -35135,7 +35136,7 @@ function empRenderLista(corridasMes, empresasGeral, hojeStr){
       // Termo predominantemente numérico (3+ dígitos) = CNPJ/CPF OU TELEFONE, ignora máscara ( ) . / -
       if(soDigitos.length >= 3 && soDigitos.length >= termo.replace(/[\s.\-\/()]/g,'').length){
         var docLimpo = (m.documento||'').replace(/\D/g,'');
-        var telLimpo = (m.telefone||'').replace(/\D/g,'');
+        var telLimpo = (m.tel||'').replace(/\D/g,'');
         if(docLimpo.indexOf(soDigitos) < 0 && telLimpo.indexOf(soDigitos) < 0) return false;
       } else {
         // texto = nome OU cidade OU bairro
@@ -35238,7 +35239,7 @@ function empRenderLista(corridasMes, empresasGeral, hojeStr){
       + '</tr></thead><tbody>';
 
   if(paginaItens.length === 0){
-    html += '<tr><td colspan="9" style="padding:20px;text-align:center;color:var(--text3)">Nenhuma empresa encontrada com esses filtros.</td></tr>';
+    html += '<tr><td colspan="9" style="padding:20px;text-align:center;color:var(--text3);line-height:1.6">'+_empDicaEspelho(st.busca)+'</td></tr>';
   } else {
     paginaItens.forEach(function(m){
       var telLimpo = (m.tel||'').replace(/\D/g,'');
@@ -35276,6 +35277,49 @@ function empRenderLista(corridasMes, empresasGeral, hojeStr){
 }
 
 /* Re-renderiza lista usando cache atual da cidade (sem refazer fetch) */
+/* 🔎 v33.62: busca por CNPJ/CPF sem resultado na lista AO VIVO da cidade procura no cadastro
+   COMPLETO da Machine (espelho machine_empresas, todas as cidades). Caso Suzi 30/11/2026: a loja
+   não aparecia (outra cidade selecionada, ou a Machine não devolveu todas as empresas a tempo). */
+var _empEspelhoCache = {};
+function _empDocFormatado(d){
+  if(d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  if(d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+  return '';
+}
+function _empDicaEspelho(busca){
+  var base = 'Nenhuma empresa encontrada com esses filtros.';
+  var d = String(busca||'').replace(/\D/g, '');
+  var fmt = _empDocFormatado(d);
+  if(!fmt || typeof supaLer !== 'function') return base;
+  var c = _empEspelhoCache[d];
+  if(c === undefined){
+    _empEspelhoCache[d] = null; // carregando
+    supaLer('machine_empresas', 'select=id,nome,cidade_slug,status:raw->>status_empresa&raw->>documento=eq.' + encodeURIComponent(fmt) + '&limit=5')
+      .then(function(r){ _empEspelhoCache[d] = r || []; })
+      .catch(function(){ _empEspelhoCache[d] = 'erro'; })
+      .then(function(){ if(String(_empListaEstado.busca||'').replace(/\D/g, '') === d) empAtualizarLista(); });
+    return 'Não está na lista desta cidade. Procurando no cadastro completo da Machine...';
+  }
+  if(c === null) return 'Não está na lista desta cidade. Procurando no cadastro completo da Machine...';
+  if(c === 'erro') return base + ' (não consegui consultar o cadastro completo agora)';
+  if(!c.length) return 'Nenhuma empresa com esse documento na Machine, em nenhuma cidade.';
+  var atual = window.__cidadeAtual ? _slugCidadeParaRPC(window.__cidadeAtual) : '';
+  var nomeCid = function(slug){
+    var lista = (typeof getCidadesData === 'function') ? getCidadesData() : [];
+    var x = lista.find(function(cc){ return _slugCidadeParaRPC(cc) === slug; });
+    return x ? x.nome : slug;
+  };
+  var stTxt = { A:'ativa', S:'suspensa', G:'aguardando', D:'deletada' };
+  return c.map(function(e){
+    var nome = '<b style="color:var(--text)">' + tfEsc(e.nome || '?') + '</b>';
+    var st = e.status && stTxt[e.status] ? ' (' + stTxt[e.status] + ')' : '';
+    if(e.cidade_slug && e.cidade_slug !== atual){
+      return '📍 ' + nome + st + ' é de <b>' + tfEsc(nomeCid(e.cidade_slug)) + '</b>. Troque a cidade no topo para ver os pedidos dela.';
+    }
+    return '⚠️ ' + nome + st + ' está cadastrada nesta cidade, mas a Machine não devolveu ela na lista ao vivo agora. Clique em 🔄 Atualizar no topo da aba para recarregar.';
+  }).join('<br>');
+}
+
 function empAtualizarLista(){
   var c = window.__cidadeAtual; if(!c) return;
   if(!_vgCache[c.id]) return;
