@@ -89,9 +89,8 @@ async function periodoCidade(cid, de, ate){
 
 // ============================================================
 // CAC DO TIME COMERCIAL (30/11/2026, pedido do dono pro Matheus)
-// O time (field sales, vendedores de rua, BDRs) entrou agora: o CRM começou em 26/10/2026.
-// Até outubro quase toda loja nova chegava sozinha, então o CAC antigo (custo ÷ todas as lojas
-// novas) não mede o time. Aqui:
+// O CRM Pro começou em 26/10/2026; antes o time registrava as vendas em OUTRO sistema, que não
+// está no banco. Então de abr a out só dá o CAC geral (custo ÷ todas as lojas novas). Aqui:
 //   CAC do time = custo de VENDAS do mês ÷ ATIVAÇÕES creditadas ao time no CRM no mês.
 // Ativações e cadastros com a MESMA regra do CRM (gami-crm lib/creditos.ts), pra bater com a
 // aba Mensal e o Ranking de lá:
@@ -100,7 +99,7 @@ async function periodoCidade(cid, de, ate){
 //     1º pedido (histórico "Ativação automática") ou, sem esse registro, na data do ganho;
 //   - 1 de cada por EMPRESA: mesmo CNPJ/CPF; mesmo nome na cidade só se algum lead não tem documento.
 // ============================================================
-var CAC_TIME_INICIO = '2026-11'; // 1º mês inteiro com o time e o CRM
+var CAC_TIME_INICIO = '2026-11'; // 1º mês inteiro no CRM Pro
 
 function _soDig(s){ return String(s||'').replace(/\D/g,''); }
 function _normNome(s){
