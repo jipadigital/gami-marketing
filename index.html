@@ -1,4 +1,5 @@
 <!-- v33.62 - SEGURANCA (30/11/2026, varredura no banco): 3 views/MVs derivadas das corridas estavam LEGIVEIS pela chave publica: mv_motoboys_atividade (nome + TELEFONE de 1.382 motoboys), mv_empresas_atividade (2.656 clientes + faturamento) e machine_resumo_diario (receita diaria por cidade). Roteadas pelo proxy (_SUPA_SENSIVEL + TABELAS_LEITURA, com regra de valores). De quebra: os 13 relatorios rel_* e Top da rede liam machine_corridas com a chave publica e voltavam VAZIOS desde o R2 (28/10); agora vao pelo proxy e voltam a ter dado. Lock: docs/seguranca-fechar-machine-derivados.sql -->
+<!-- v33.63 - EMPRESAS (Lista completa): a lista AO VIVO da Machine vem INCOMPLETA em cidade grande (paginada com teto de tempo; Maceio ~2.200 empresas) e a loja nao aparecia nem atualizando (Tapioca 7 coqueiros, Suzi). Agora a lista e COMPLETADA com o cadastro espelhado (machine_empresas da cidade, via supaLer paginado, so os campos da lista): quem a Machine nao devolveu entra com os pedidos do mes calculados igual. Aviso discreto de quantas vieram do cadastro - 30/11/2026 -->
 <!-- v33.62 - EMPRESAS (Lista completa): busca por CNPJ/CPF que nao acha na lista AO VIVO da cidade agora procura no CADASTRO COMPLETO da Machine (espelho machine_empresas, todas as cidades, via supaLer) e diz onde a loja esta (outra cidade = troque a cidade; mesma cidade = a Machine nao devolveu na lista ao vivo, clique Atualizar). Caso Suzi: Seu Espeto (Maceio). Tambem corrigida a busca por TELEFONE, que comparava m.telefone (campo inexistente; o item usa m.tel) e nunca achava - 30/11/2026 -->
 <!-- v33.61 - SEGURANCA (30/11/2026): relatorios por intervalo De/Ate (Top clientes e Top motoboys) chamavam empresas_atividade_periodo/motoboys_atividade_periodo DIRETO com a chave publica. Com machine_corridas travada desde o R2 isso voltava VAZIO em silencio; e a RPC seguia executavel pelo anon. Agora as duas estao em _SUPA_SENSIVEL_RPC (interceptor manda pro proxy supabase-read com sessao) e em RPCS_LEITURA. Lock no banco: docs/seguranca-fechar-machine-derivados.sql (tambem fecha mv_empresa_canonica e prospeccao_sinal_machine que ainda abriam pro anon) -->
 <!-- v33.60 - "Testar conexao" dava FALSO ALARME: batia em usuarios_login com a chave publica, que agora esta FECHADA pela blindagem, tomava 401 e rotulava "servidor sobrecarregado / Backend com problema" mesmo com tudo funcionando (caso Gustavo Lopes, assustou e nao logou). Agora 401/403 = "protegido (backend no ar)"; so 5xx/timeout conta como problema. O login em si sempre foi pelo servidor (login.js), nao afetado. SW v23-344. - 09/11/2026 -->
@@ -35079,6 +35080,9 @@ function empRenderLista(corridasMes, empresasGeral, hojeStr){
   var box = document.getElementById('emp-lista-box'); if(!box) return;
   var cidadeAtual = window.__cidadeAtual;
   var empresas = _empFiltrarPorCidade(empresasGeral || [], cidadeAtual ? cidadeAtual.nome : '');
+  // v33.63: completa com o cadastro espelhado (a lista ao vivo vem cortada em cidade grande)
+  var _extrasEsp = cidadeAtual ? _empEspelhoExtras(cidadeAtual, empresas) : [];
+  if(_extrasEsp.length) empresas = empresas.concat(_extrasEsp);
   if(!empresas.length){ box.innerHTML=''; return; }
 
   // Indexa corridas por nome de empresa
@@ -35198,6 +35202,7 @@ function empRenderLista(corridasMes, empresasGeral, hojeStr){
     + '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px">'
       + '<div class="card-title" style="margin:0">🔍 Lista completa de empresas</div>'
       + '<div style="display:flex;align-items:center;gap:8px">'
+        + (_extrasEsp.length ? '<span style="font-size:10px;color:var(--text3)" title="A Machine não devolveu essas empresas na lista ao vivo; elas vêm do cadastro completo, atualizado pela sincronização">+'+_extrasEsp.length+' do cadastro completo ·</span>' : '')
         + '<span style="font-size:10px;color:var(--text3)">'+filtrada.length+' encontradas</span>'
         + '<button onclick="empExportarCSV()" style="padding:5px 10px;border:none;border-radius:6px;background:#1D7A3E;color:white;font-size:10px;font-weight:600;cursor:pointer;font-family:inherit" title="Exporta as empresas filtradas em Excel (.xls, abre direto com as colunas certas)">📊 Exportar Excel</button>'
       + '</div>'
@@ -35282,6 +35287,35 @@ function empRenderLista(corridasMes, empresasGeral, hojeStr){
 }
 
 /* Re-renderiza lista usando cache atual da cidade (sem refazer fetch) */
+/* v33.63: cadastro completo da cidade (espelho machine_empresas), pra completar a lista ao vivo.
+   Carrega 1x por cidade na sessão, paginado (o banco devolve no máximo 1000 por vez), só os
+   campos que a lista usa. Devolve as empresas que NÃO vieram na lista ao vivo. */
+var _empEspelhoCidade = {};
+function _empEspelhoExtras(cidade, empresasVivo){
+  if(typeof supaLer !== 'function') return [];
+  var slug = _slugCidadeParaRPC(cidade);
+  var c = _empEspelhoCidade[slug];
+  if(c === undefined){
+    _empEspelhoCidade[slug] = null; // carregando
+    (async function(){
+      var todos = [];
+      var campos = 'select=id,nome,status_empresa:raw->>status_empresa,telefone:raw->>telefone,documento:raw->>documento,tipo_documento:raw->>tipo_documento,bairro:raw->>bairro,cidade:raw->>cidade';
+      for(var de = 0; de < 20000; de += 1000){
+        var lote = await supaLer('machine_empresas', campos + '&cidade_slug=eq.' + encodeURIComponent(slug) + '&order=id.asc&limit=1000&offset=' + de);
+        todos = todos.concat(lote || []);
+        if(!lote || lote.length < 1000) break;
+      }
+      return todos;
+    })().then(function(t){ _empEspelhoCidade[slug] = t; }).catch(function(){ _empEspelhoCidade[slug] = []; })
+      .then(function(){ var ca = window.__cidadeAtual; if(ca && _slugCidadeParaRPC(ca) === slug) empAtualizarLista(); });
+    return [];
+  }
+  if(!c || !c.length) return [];
+  var vistos = {};
+  (empresasVivo || []).forEach(function(e){ vistos[String(e.id)] = true; });
+  return c.filter(function(e){ return !vistos[String(e.id)] && e.status_empresa !== 'D'; });
+}
+
 /* 🔎 v33.62: busca por CNPJ/CPF sem resultado na lista AO VIVO da cidade procura no cadastro
    COMPLETO da Machine (espelho machine_empresas, todas as cidades). Caso Suzi 30/11/2026: a loja
    não aparecia (outra cidade selecionada, ou a Machine não devolveu todas as empresas a tempo). */
