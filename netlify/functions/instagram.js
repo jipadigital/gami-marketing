@@ -32,6 +32,8 @@ async function getLongLivedToken(shortToken) {
 }
 
 const { exigirSessao } = require('../lib/sessao');
+// 01/12/2026: contas de OUTRO gerenciador (ex.: Natal) entram por META_TOKENS_EXTRA
+const { paginasDeTodos } = require('../lib/meta-tokens');
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: HEADERS, body: '' };
   // SEGURANÇA (auditoria 13/11/2026): esta função era pública. Agora exige a sessão do
@@ -51,28 +53,18 @@ exports.handler = async (event) => {
     let token = META_USER_TOKEN;
 
     if (action === 'list_accounts') {
-      // Tenta com token atual
-      let pages = await httpsGet(
-        `https://graph.facebook.com/v19.0/me/accounts?fields=id,name,instagram_business_account{id,name,username,followers_count,media_count,profile_picture_url}&access_token=${token}`
-      );
+      // Páginas de TODOS os tokens (principal + META_TOKENS_EXTRA, ex.: gerenciador de Natal)
+      const { paginas, erros } = await paginasDeTodos('id,name,instagram_business_account{id,name,username,followers_count,media_count,profile_picture_url}');
 
-      // Se expirado e tem app secret, tenta renovar
-      if (pages.body.error && META_APP_SECRET) {
-        token = await getLongLivedToken(META_USER_TOKEN);
-        pages = await httpsGet(
-          `https://graph.facebook.com/v19.0/me/accounts?fields=id,name,instagram_business_account{id,name,username,followers_count,media_count,profile_picture_url}&access_token=${token}`
-        );
-      }
-
-      if (!pages.body.data) {
-        return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ 
-          error: 'Token inválido ou sem páginas', 
-          detail: pages.body,
+      if (!paginas.length) {
+        return { statusCode: 400, headers: HEADERS, body: JSON.stringify({
+          error: 'Token inválido ou sem páginas',
+          detail: erros,
           tip: 'Gere um novo token no Graph API Explorer e atualize META_USER_TOKEN no Netlify'
         })};
       }
 
-      const contas = pages.body.data
+      const contas = paginas
         .filter(p => p.instagram_business_account)
         .map(p => ({
           page_id:     p.id,
@@ -85,7 +77,8 @@ exports.handler = async (event) => {
           foto:        p.instagram_business_account.profile_picture_url || '',
         }));
 
-      return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ contas, total: contas.length }) };
+      // avisos: algum token (ex.: o extra) falhou, mas os outros responderam
+      return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ contas, total: contas.length, avisos: erros.length ? erros : undefined }) };
     }
 
     if (action === 'conversations') {
@@ -93,10 +86,8 @@ exports.handler = async (event) => {
       // SEGURANÇA (auditoria 13/11/2026): ig_id entra no caminho da Graph API; só dígitos.
       if (!igId || !/^\d{5,25}$/.test(String(igId))) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'ig_id obrigatório (numérico)' }) };
 
-      const pages = await httpsGet(
-        `https://graph.facebook.com/v19.0/me/accounts?fields=id,access_token,instagram_business_account&access_token=${token}`
-      );
-      const page = (pages.body.data || []).find(p => p.instagram_business_account?.id === igId);
+      const { paginas } = await paginasDeTodos('id,access_token,instagram_business_account');
+      const page = paginas.find(p => p.instagram_business_account?.id === igId);
       const pageToken = page?.access_token || token;
 
       const convs = await httpsGet(
@@ -111,8 +102,12 @@ exports.handler = async (event) => {
       // SEGURANÇA (auditoria 13/11/2026): ig_id entra no caminho da Graph API; só dígitos.
       if (!igId || !/^\d{5,25}$/.test(String(igId))) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'ig_id obrigatório (numérico)' }) };
 
+      // usa o token do gerenciador que enxerga essa conta (Natal está em outro)
+      const { paginas } = await paginasDeTodos('id,instagram_business_account');
+      const dona = paginas.find(p => p.instagram_business_account?.id === igId);
+      const tokenConta = (dona && dona._userToken) || token;
       const insights = await httpsGet(
-        `https://graph.facebook.com/v19.0/${igId}/insights?metric=reach,impressions,profile_views&period=day&access_token=${token}`
+        `https://graph.facebook.com/v19.0/${igId}/insights?metric=reach,impressions,profile_views&period=day&access_token=${tokenConta}`
       );
 
       return { statusCode: 200, headers: HEADERS, body: JSON.stringify(insights.body) };

@@ -10,6 +10,7 @@
 //   2) POST /{ig-user-id}/media_publish → publica usando creation_id
 
 const META_USER_TOKEN = process.env.META_USER_TOKEN || '';
+const { paginasDeTodos } = require('../lib/meta-tokens');
 const SUPA_URL = process.env.SUPABASE_URL || '';
 // Service key PRIMEIRO (ignora RLS), pra sobreviver à trava de leitura anon.
 const SUPA_KEY = process.env.SUPA_SERVICE_KEY || process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY || '';
@@ -65,11 +66,12 @@ let _pageTokenCache = null;
 let _pageTokenCacheTs = 0;
 async function getPageTokens(){
   if (_pageTokenCache && (Date.now() - _pageTokenCacheTs) < 300000) return _pageTokenCache;
-  const r = await fetch(GRAPH + '/me/accounts?fields=id,name,access_token,instagram_business_account&access_token=' + META_USER_TOKEN);
-  const d = await r.json();
-  if (!d.data) throw new Error('Falha ao buscar páginas: ' + JSON.stringify(d.error || d));
+  // 01/12/2026: junta as Páginas de TODOS os tokens (principal + META_TOKENS_EXTRA): a conta
+  // de Natal fica em outro gerenciador e só o token de lá enxerga.
+  const { paginas, erros } = await paginasDeTodos('id,name,access_token,instagram_business_account');
+  if (!paginas.length) throw new Error('Falha ao buscar páginas: ' + JSON.stringify(erros));
   const map = {};
-  d.data.forEach(p => {
+  paginas.forEach(p => {
     const igId = p.instagram_business_account && p.instagram_business_account.id;
     if (igId) map[igId] = { page_id: p.id, page_token: p.access_token, page_name: p.name };
   });
