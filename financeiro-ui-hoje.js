@@ -85,8 +85,9 @@ T.hoje = async function(el){
     // fechamento do mês anterior (chamada própria: o checklist é a parte mais lenta)
     if(j.fechamento) api('fech_ver', { mes: j.fechamento.mes.slice(0, 7) }).then(function(fv){
       var box = $('hj-fech-box'); if(!box || fv.status === 'fechado') return;
-      var feitas = fv.tarefas.filter(function(t){ return t.concluida; }).length, total = fv.tarefas.length, pct = Math.round(100 * feitas / Math.max(total, 1));
-      box.innerHTML = '<div><b>✅ Fechamento de ' + esc(j.fechamento.nome) + '</b><div class="fin-sub">' + (fv.pode_fechar ? 'Tudo pronto: a gestora já pode fechar o mês.' : feitas + ' de ' + total + ' itens prontos. Feche até o dia 5.') + '</div>' +
+      var cids = fv.cidades || [], feitas = cids.filter(function(c){ return c.status === 'fechado'; }).length, total = cids.length, pct = Math.round(100 * feitas / Math.max(total, 1));
+      var faltam = cids.filter(function(c){ return c.status !== 'fechado'; }).map(function(c){ return String(c.nome).replace(/^Gam[iy]\s+(Delivery\s+)?/i, ''); });
+      box.innerHTML = '<div><b>✅ Fechamento de ' + esc(j.fechamento.nome) + '</b><div class="fin-sub">' + (fv.pode_fechar ? 'Todas as cidades fechadas: a gestora já pode fechar a empresa.' : feitas + ' de ' + total + ' cidades fechadas. Feche até o dia 5.' + (faltam.length && faltam.length <= 6 ? ' Faltam: ' + esc(faltam.join(', ')) + '.' : '')) + '</div>' +
         '<div class="hj-barra"><i style="width:' + pct + '%"></i></div></div><button class="fin-bt pri" id="hj-fech">Abrir fechamento</button>';
       box.style.display = '';
       $('hj-fech').onclick = function(){ ir('fechamento', { fech_mes: j.fechamento.mes.slice(0, 7) }); };

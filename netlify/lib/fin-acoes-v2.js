@@ -89,6 +89,7 @@ module.exports = function(h){
     pares.forEach(([k, op]) => { const d = dataOk(b[k]); if(d) f.push(op + d); });
     [['pessoa_id', 'pessoa_id'], ['classificacao_id', 'classificacao_id'], ['centro_custo_id', 'centro_custo_id'], ['unidade_id', 'unidade_id'], ['codigo', 'id']]
       .forEach(([k, col]) => { const v = intOk(b[k]); if(v) f.push(col + '=eq.' + v); });
+    if(b.unidade_id === 'sem') f.push('unidade_id=is.null');   // v15: lançamentos sem cidade (fechamento)
     const conta = uuidOk(b.conta_id); if(conta) f.push('conta_id=eq.' + conta);
     if(FORMAS.indexOf(b.forma) >= 0) f.push('forma=eq.' + b.forma);
     const v = b.valor ? P.parseValor(String(b.valor)) : null; if(v) f.push('valor_final=eq.' + Math.abs(v));
