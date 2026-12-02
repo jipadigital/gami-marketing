@@ -7,7 +7,7 @@
 'use strict';
 
 module.exports = function(h){
-  const { rest, lerTodos, svc, FECH } = h;
+  const { rest, lerTodos, svc } = h;
   const PERM = { hoje: 'leitor' };
 
   const hojeBR = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
@@ -24,7 +24,7 @@ module.exports = function(h){
       const mesAnt = (() => { const t = new Date(iniMes + 'T12:00:00Z'); t.setUTCMonth(t.getUTCMonth() - 1); return t.toISOString().slice(0, 10); })();
       const campos = 'id,tipo,vencimento,valor_final,pessoa_nome,descricao,classificacao_nome,unidade_nome,valor_a_confirmar,recorrencia_id,parcela_num,parcela_total';
 
-      const [abertas, contas, extPend, saidas, alertas, ctlReg, entradas, kmnPagar, fechAnt] = await Promise.all([
+      const [abertas, contas, extPend, saidas, alertas, ctlReg, entradas, kmnPagar] = await Promise.all([
         seguro(lerTodos('fin_v_lanc?status=eq.pendente&da_plataforma=is.true&vencimento=lte.' + sem7 + '&select=' + campos + '&order=vencimento.asc,id.asc', 5000), []),
         seguro(rest('fin_contas?ativo=is.true&select=id,nome&order=nome.asc').then(r => r.data || []), []),
         seguro(contar('fin_v_extrato?data=gte.' + d60 + '&status=in.(pendente,aguardando_2a,suspeito,divergente)&select=id'), 0),
@@ -33,8 +33,6 @@ module.exports = function(h){
         seguro(contar('fin_ctl_v_registros?status=eq.ativo&or=(conf_status.is.null,conf_status.neq.ok)&data=gte.' + d14 + '&data=lte.' + hoje + '&select=id'), 0),
         seguro(contar('fin_entradas?status=eq.pendente&select=id'), 0),
         seguro(contar('fin_v_lanc?status=eq.pendente&da_plataforma=is.false&tipo=eq.pagar&select=id'), 0),
-        // fechamento do mês anterior: aparece do dia 1 ao 15, enquanto não estiver fechado
-        +hoje.slice(8, 10) <= 15 && FECH ? seguro(FECH.acoes.fech_ver({ mes: mesAnt }), null) : Promise.resolve(null),
       ]);
 
       // último extrato por conta (em paralelo)
@@ -71,11 +69,8 @@ module.exports = function(h){
       t('receber_atrasado', 'Cobranças atrasadas', rAtr.qtd, 'atencao', 'receber_lista', 'Lançadas aqui e não recebidas.', { valor: rAtr.valor });
       if(kmnPagar) t('kamino', 'Contas a pagar do Kamino para assumir', kmnPagar, 'atencao', 'pagar_lista', 'Pendentes copiadas do Kamino. Assuma as que ainda valem (viram da plataforma) e cancele as que já foram pagas.', { filtro: 'kamino' });
 
-      let fechamento = null;
-      if(fechAnt && fechAnt.status !== 'fechado'){
-        const feitas = fechAnt.tarefas.filter(x => x.concluida).length;
-        fechamento = { mes: fechAnt.mes, nome: MESES[+fechAnt.mes.slice(5, 7) - 1] + '/' + fechAnt.mes.slice(0, 4), feitas, total: fechAnt.tarefas.length, pode_fechar: fechAnt.pode_fechar };
-      }
+      // fechamento do mês anterior: a tela mostra do dia 1 ao 15 e busca o checklist numa chamada própria (fech_ver), pra não estourar o tempo
+      const fechamento = +hoje.slice(8, 10) <= 15 ? { mes: mesAnt, nome: MESES[+mesAnt.slice(5, 7) - 1] + '/' + mesAnt.slice(0, 4) } : null;
 
       return {
         hoje, fechamento, tarefas: T,

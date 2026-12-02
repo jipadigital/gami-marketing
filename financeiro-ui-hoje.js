@@ -44,11 +44,7 @@ T.hoje = async function(el){
       (pode('conferente') ? '<button class="fin-bt pri" id="hj-np">+ Conta a pagar</button><button class="fin-bt ok" id="hj-nr">+ Conta a receber</button><button class="fin-bt" id="hj-ext">⬆️ Enviar extrato</button>' : '') +
       '<button class="fin-bt" id="hj-ia">✨ Perguntar</button></div></div>';
 
-    if(j.fechamento){
-      var fc = j.fechamento, pct = Math.round(100 * fc.feitas / Math.max(fc.total, 1));
-      h += '<div class="hj-fech"><div><b>✅ Fechamento de ' + esc(fc.nome) + '</b><div class="fin-sub">' + (fc.pode_fechar ? 'Tudo pronto: a gestora já pode fechar o mês.' : fc.feitas + ' de ' + fc.total + ' itens prontos. Feche até o dia 5.') + '</div>' +
-        '<div class="hj-barra"><i style="width:' + pct + '%"></i></div></div><button class="fin-bt pri" id="hj-fech">Abrir fechamento</button></div>';
-    }
+    if(j.fechamento) h += '<div class="hj-fech" id="hj-fech-box" style="display:none"></div>';
 
     var fazer = j.tarefas.filter(function(t){ return t.nivel !== 'ok'; }).sort(function(a, b){ return (a.nivel === 'urgente' ? 0 : 1) - (b.nivel === 'urgente' ? 0 : 1); });
     var ok = j.tarefas.filter(function(t){ return t.nivel === 'ok'; });
@@ -86,7 +82,15 @@ T.hoje = async function(el){
     if($('hj-nr')) $('hj-nr').onclick = function(){ if(V2.formLanc) V2.formLanc('receber', null, { aoSalvar: recarregar }); };
     if($('hj-ext')) $('hj-ext').onclick = function(){ ir('importar'); };
     $('hj-ia').onclick = function(){ ir('ia_perguntar'); };
-    if($('hj-fech')) $('hj-fech').onclick = function(){ ir('fechamento', { fech_mes: j.fechamento.mes.slice(0, 7) }); };
+    // fechamento do mês anterior (chamada própria: o checklist é a parte mais lenta)
+    if(j.fechamento) api('fech_ver', { mes: j.fechamento.mes.slice(0, 7) }).then(function(fv){
+      var box = $('hj-fech-box'); if(!box || fv.status === 'fechado') return;
+      var feitas = fv.tarefas.filter(function(t){ return t.concluida; }).length, total = fv.tarefas.length, pct = Math.round(100 * feitas / Math.max(total, 1));
+      box.innerHTML = '<div><b>✅ Fechamento de ' + esc(j.fechamento.nome) + '</b><div class="fin-sub">' + (fv.pode_fechar ? 'Tudo pronto: a gestora já pode fechar o mês.' : feitas + ' de ' + total + ' itens prontos. Feche até o dia 5.') + '</div>' +
+        '<div class="hj-barra"><i style="width:' + pct + '%"></i></div></div><button class="fin-bt pri" id="hj-fech">Abrir fechamento</button>';
+      box.style.display = '';
+      $('hj-fech').onclick = function(){ ir('fechamento', { fech_mes: j.fechamento.mes.slice(0, 7) }); };
+    }).catch(function(){});
   } catch(e){ el.innerHTML = '<div class="fin-erro">' + esc(e.message) + '</div>'; }
 };
 function addDias(iso, n){ var d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }

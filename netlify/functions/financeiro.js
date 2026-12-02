@@ -427,7 +427,7 @@ if(IA){
 
 // ---------- ☀️ HOJE: o que fazer hoje (só leitura)
 let HOJE = null;
-try { HOJE = require('../lib/fin-acoes-hoje')({ rest, lerTodos, svc, FECH }); }
+try { HOJE = require('../lib/fin-acoes-hoje')({ rest, lerTodos, svc }); }
 catch(e){ console.error('[financeiro] hoje indisponível:', e.message); }
 if(HOJE){
   Object.keys(HOJE.acoes).forEach(k => { if(ACOES[k]) throw new Error('Ação duplicada: ' + k); if(!HOJE.perm[k]) throw new Error('Ação sem permissão: ' + k); ACOES[k] = HOJE.acoes[k]; PERM[k] = HOJE.perm[k]; });

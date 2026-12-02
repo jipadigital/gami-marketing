@@ -36,11 +36,9 @@ module.exports = function(h){
     const fim = fimMes(ini), r = {};
     // 1) extratos até o fim do mês, por conta ativa
     const contas = (await rest('fin_contas?ativo=is.true&select=id,nome&order=nome.asc')).data || [];
+    const ult = await Promise.all(contas.map(c => rest('fin_extrato?conta_id=eq.' + c.id + '&data=lte.' + fim + '&select=data&order=data.desc&limit=1').then(r => (r.data || [])[0])));
     const faltam = [];
-    for(const c of contas){
-      const u = ((await rest('fin_extrato?conta_id=eq.' + c.id + '&data=lte.' + fim + '&select=data&order=data.desc&limit=1')).data || [])[0];
-      if(!u || u.data < fim) faltam.push({ nome: c.nome, ultimo: u ? u.data : null });
-    }
+    contas.forEach((c, i) => { const u = ult[i]; if(!u || u.data < fim) faltam.push({ nome: c.nome, ultimo: u ? u.data : null }); });
     r.extratos = { pendencias: faltam.length, detalhe: faltam.slice(0, 20).map(x => x.nome + (x.ultimo ? ' (até ' + x.ultimo.split('-').reverse().join('/') + ')' : ' (nenhum)')) };
     // 2) extrato conferido
     r.extrato_conferido = { pendencias: await contar('fin_v_extrato?data=gte.' + ini + '&data=lte.' + fim + '&status=in.(pendente,aguardando_2a,suspeito,divergente)&select=id') };
