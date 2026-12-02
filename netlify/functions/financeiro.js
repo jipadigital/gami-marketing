@@ -284,9 +284,14 @@ const ACOES = {
   async salvar_conta(b, ctx){
     const nome = txt(b.nome, 80); if(nome.length < 3) throw new ErroUsuario('Nome da conta obrigatório');
     const id = b.id ? uuidOk(b.id) : null; if(b.id && !id) throw new ErroUsuario('Conta inválida');
+    // cidade da conta (v15: fechamento e checklist por cidade). Se a tela não mandar, mantém a atual (o RPC grava o que vier: sem isso, apagaria)
+    const vazio = b.unidade_id === '' || b.unidade_id === null;
+    let unidadeId = b.unidade_id === undefined ? undefined : (vazio ? null : intOk(b.unidade_id));
+    if(b.unidade_id !== undefined && !vazio && !unidadeId) throw new ErroUsuario('Cidade inválida');
+    if(unidadeId === undefined) unidadeId = id ? ((((await rest('fin_contas?id=eq.' + id + '&select=unidade_id')).data || [])[0] || {}).unidade_id || null) : null;
     return rpc('fin_salvar_conta', { p_ator: ctx.pessoaId, p_id: id, p_dados: {
       nome, banco: txt(b.banco, 60), agencia: txt(b.agencia, 20), numero: txt(b.numero, 30),
-      cidade_slug: txt(b.cidade_slug, 60), unidade: txt(b.unidade, 80), ativo: b.ativo === false ? false : true } });
+      cidade_slug: txt(b.cidade_slug, 60), unidade: txt(b.unidade, 80), unidade_id: unidadeId == null ? '' : String(unidadeId), ativo: b.ativo === false ? false : true } });
   },
 
   async config(){ return { config: await lerTodos('fin_config?select=*&order=chave.asc') }; },

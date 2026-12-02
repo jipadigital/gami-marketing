@@ -702,13 +702,16 @@ async function telaConfig(el){
 function editarConta(c, aoSalvar){
   c = c || {};
   var m = modal('<div style="font-weight:800;font-size:15px;margin-bottom:10px">' + (c.id ? 'Editar conta' : 'Nova conta bancária') + '</div><div class="fin-grid2">' +
-    campo('Nome (ex: Cora Aracaju)', 'ec-nome', c.nome) + campo('Banco', 'ec-banco', c.banco || 'Cora') + campo('Agência', 'ec-ag', c.agencia) + campo('Número da conta', 'ec-num', c.numero) + campo('Cidade (slug, ex: aracaju)', 'ec-cid', c.cidade_slug) + campo('Unidade de negócio', 'ec-uni', c.unidade) + '</div>' +
+    campo('Nome (ex: Cora Aracaju)', 'ec-nome', c.nome) + campo('Banco', 'ec-banco', c.banco || 'Cora') + campo('Agência', 'ec-ag', c.agencia) + campo('Número da conta', 'ec-num', c.numero) + campo('Cidade (slug, ex: aracaju)', 'ec-cid', c.cidade_slug) + '<div><div class="fin-lbl">Cidade no fechamento</div><select class="fin-in" id="ec-un"><option value="">Carregando...</option></select></div></div>' +
     (c.id ? '<label style="display:flex;gap:6px;align-items:center;margin-top:8px;font-size:12px"><input type="checkbox" id="ec-at"' + (c.ativo ? ' checked' : '') + '> Conta ativa</label>' : '') +
     '<div class="fin-sub" style="margin-top:8px">O número da conta é usado pra avisar se alguém importar o arquivo na conta errada.</div><div id="ec-msg"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="fin-bt" id="ec-x">Cancelar</button><button class="fin-bt pri" id="ec-ok">Salvar</button></div>');
   $('ec-x').onclick = m.fechar;
+  // cidades (unidades) para o fechamento por cidade: o extrato desta conta entra no checklist da cidade escolhida
+  var unCarregou = false;
+  api('base').then(function(j){ var s = $('ec-un'); if(!s) return; unCarregou = true; s.innerHTML = '<option value="">Sem cidade</option>' + (j.unidades || []).map(function(u){ return '<option value="' + esc(u.id) + '"' + (String(c.unidade_id) === String(u.id) ? ' selected' : '') + '>' + esc(u.nome) + (u.ativo === false ? ' (inativa)' : '') + '</option>'; }).join(''); }).catch(function(){});
   $('ec-ok').onclick = async function(){
     var b = this; b.disabled = true;
-    try { await api('salvar_conta', { id: c.id || null, nome: $('ec-nome').value, banco: $('ec-banco').value, agencia: $('ec-ag').value, numero: $('ec-num').value, cidade_slug: $('ec-cid').value, unidade: $('ec-uni').value, ativo: c.id ? $('ec-at').checked : true }); toast('Conta salva'); m.fechar(); aoSalvar && aoSalvar(); }
+    try { await api('salvar_conta', { id: c.id || null, nome: $('ec-nome').value, banco: $('ec-banco').value, agencia: $('ec-ag').value, numero: $('ec-num').value, cidade_slug: $('ec-cid').value, unidade: c.unidade || '', unidade_id: unCarregou ? $('ec-un').value : undefined, ativo: c.id ? $('ec-at').checked : true }); toast('Conta salva'); m.fechar(); aoSalvar && aoSalvar(); }
     catch(e){ $('ec-msg').innerHTML = '<div class="fin-erro">' + esc(e.message) + '</div>'; b.disabled = false; }
   };
 }
