@@ -409,6 +409,14 @@ if(KMN){
   Object.keys(KMN.acoes).forEach(k => { if(ACOES[k]) throw new Error('Ação duplicada: ' + k); if(!KMN.perm[k]) throw new Error('Ação sem permissão: ' + k); ACOES[k] = KMN.acoes[k]; PERM[k] = KMN.perm[k]; });
 }
 
+// ---------- v14: FECHAMENTO DO MÊS (checklist + trava do mês fechado)
+let FECH = null;
+try { FECH = require('../lib/fin-acoes-fech')({ rest, rpc, lerTodos, ErroUsuario, txt, NIVEL, svc }); }
+catch(e){ console.error('[financeiro] fechamento indisponível:', e.message); }
+if(FECH){
+  Object.keys(FECH.acoes).forEach(k => { if(ACOES[k]) throw new Error('Ação duplicada: ' + k); if(!FECH.perm[k]) throw new Error('Ação sem permissão: ' + k); ACOES[k] = FECH.acoes[k]; PERM[k] = FECH.perm[k]; });
+}
+
 async function nomesPessoas(ids){
   const uniq = [...new Set(ids.filter(x => x && /^[A-Za-z0-9_\-]+$/.test(x)))];
   if(!uniq.length) return {};

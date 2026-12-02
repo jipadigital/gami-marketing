@@ -175,7 +175,7 @@ function menu(){
   var t = function(id){ return T[id] || TELAS_V1[id]; };
   var M = [
     // (16/11/2026) a Cora não é integrada: as meninas SOBEM o extrato. Saldos (Painel e "Contas e saldos") saíram a pedido do dono.
-    { id: 'painel', t: '📊 Painel', p: 'leitor', subs: [['painel', 'Painel'], ['geral', 'Conferência do extrato no mês']] },
+    { id: 'painel', t: '📊 Painel', p: 'leitor', subs: [['painel', 'Painel'], ['fechamento', '✅ Fechamento do mês'], ['geral', 'Conferência do extrato no mês']] },
     { id: 'kamino', t: '🔎 Conferência Kamino', p: 'leitor', subs: [['kmn_conferir', 'Conferir'], ['kmn_mudancas', 'O que mudou no Kamino'], ['kmn_sync', 'Sincronização']] },
     { id: 'contas', t: '🏦 Extrato', p: 'leitor', subs: [['importar', 'Enviar extrato', 'conferente'], ['extrato', 'Conferência do extrato'], ['conciliacao', 'Conciliação']] },
     { id: 'pagar', t: '💸 Pagar', p: 'leitor', subs: [['pagar_central', 'Central de pagamentos'], ['pagar_lista', 'Lista de pagamentos'], ['kmn_rec_pagar', '🔁 Recorrências'], ['entradas', 'Caixa de entrada']] },
