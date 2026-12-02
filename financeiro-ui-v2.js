@@ -66,6 +66,9 @@ function css2(){
     '.fin-sec>h4{margin:0 0 8px;font-size:13px}',
     '.fin-forma{display:flex;gap:6px;flex-wrap:wrap}.fin-forma button{min-width:72px}',
     '.fin-pills{display:flex;gap:6px;flex-wrap:wrap}',
+    '.fin-ia-drop{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:12px;padding:12px 14px;border:2px dashed rgba(91,43,224,.45);border-radius:12px;background:rgba(91,43,224,.05);font-size:13px}',
+    '.fin-ia-drop.sobre{background:rgba(91,43,224,.14);border-color:#5b2be0}.fin-ia-ok{outline:2px solid rgba(91,43,224,.55);outline-offset:1px}',
+    '.fin-ia-res{margin-top:8px;padding:9px 12px;border-radius:10px;background:rgba(91,43,224,.08);font-size:12px;line-height:1.5}',
     '.fin-rec-tog{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;padding:9px 11px;border:1px dashed var(--border);border-radius:9px;font-size:13px;cursor:pointer}',
     '.fin-aviso-rec{margin-top:8px;padding:8px 11px;border-radius:9px;background:rgba(214,137,16,.12);color:#B7791F;font-size:12px;font-weight:600}',
     '.fin-ac{position:relative}.fin-ac-lista{position:absolute;z-index:5;left:0;right:0;top:100%;background:var(--surface);border:1px solid var(--border);border-radius:8px;max-height:240px;overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,.15)}',
@@ -205,6 +208,8 @@ async function formLanc(tipo, lanc, opcoes){
   var forma = L.forma || (tipo === 'pagar' ? 'pix' : 'pix_conta');
   var titulo = REC ? ('Editar recorrência #' + REC.id) : ed ? ('Editar ' + (tipo === 'pagar' ? 'pagamento' : 'recebimento') + ' #' + L.id) : (tipo === 'pagar' ? 'Novo pagamento' : 'Novo recebimento');
   var m = modal('<div class="fin-row" style="justify-content:space-between"><div style="font-weight:800;font-size:16px">' + titulo + '</div><button class="fin-bt" id="lf-x">✕</button></div>' +
+    (!simples && tipo === 'pagar' ? '<div class="fin-ia-drop" id="lf-ia"><div>✨ <b>Preencher com IA</b>: arraste aqui o boleto, a nota ou o recibo (PDF ou foto) e a IA preenche o lançamento. Você confere antes de salvar.</div>' +
+      '<label class="fin-bt pri" style="cursor:pointer;white-space:nowrap">Escolher arquivo<input type="file" id="lf-ia-arq" accept="application/pdf,image/png,image/jpeg,image/webp" style="display:none"></label></div><div id="lf-ia-msg"></div>' : '') +
     (tipo === 'pagar' ? '<div class="fin-row" style="margin-top:12px;justify-content:space-between;align-items:flex-start"><div class="fin-forma">' + ['boleto', 'ted', 'pix', 'outros'].map(function(f){ return '<button type="button" class="fin-bt" data-forma="' + f + '">' + FORMA[f] + '</button>'; }).join('') + '</div>' +
       '<div style="min-width:220px"><div class="fin-lbl">Conta de pagamento preferencial</div><select class="fin-in" id="lf-conta">' + optsContas(L.conta_id, 'Selecione...') + '</select></div></div>' +
       '<div id="lf-forma-extra" style="margin-top:8px"></div>'
@@ -286,6 +291,47 @@ async function formLanc(tipo, lanc, opcoes){
     $('lf-av-add').onclick = function(){ var u = avancado[avancado.length - 1]; avancado.push({ valor: u ? u.valor : 0, vencimento: u ? addMesUI(u.vencimento, 1) : hoje() }); desenharAvancado(); };
   }
   atualizar();
+  // ✨ Preencher com IA: lê o arquivo no servidor e preenche; o arquivo vira anexo do lançamento
+  if($('lf-ia')){
+    var dz = $('lf-ia'), iaMsg = $('lf-ia-msg'), lendo = false;
+    var marcar = function(id){ var e = $(id); if(e){ e.classList.add('fin-ia-ok'); e.dispatchEvent(new Event('input', { bubbles: true })); } };
+    var lerIA = async function(file){
+      if(!file || lendo) return;
+      if(['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].indexOf(file.type) < 0){ iaMsg.innerHTML = '<div class="fin-erro">Mande um PDF ou uma foto (PNG, JPG ou WEBP).</div>'; return; }
+      if(file.size > 4 * 1024 * 1024){ iaMsg.innerHTML = '<div class="fin-erro">Arquivo maior que 4 MB. Tire uma foto menor ou mande o PDF.</div>'; return; }
+      lendo = true; iaMsg.innerHTML = '<div class="fin-ia-res">✨ Lendo ' + esc(file.name) + ' com a IA... (alguns segundos)</div>';
+      try {
+        var j = await api('ia_ler_documento', { nome: file.name, mime: file.type, base64: await lerBase64(file) });
+        var l = j.leitura, sg = j.sugestao, avisos = (l.avisos || []).slice();
+        if(l.valor > 0){ $('lf-valor').value = fmtIn(l.valor); marcar('lf-valor'); }
+        if(l.vencimento){ $('lf-venc').value = l.vencimento; marcar('lf-venc'); }
+        if(l.descricao && !$('lf-desc').value.trim()){ $('lf-desc').value = l.descricao; marcar('lf-desc'); }
+        if(l.numero_nf){ $('lf-nf').value = l.numero_nf; $('lf-sec-fiscal').style.display = ''; marcar('lf-nf'); }
+        if(l.linha_digitavel){ L.codigo_barras = l.linha_digitavel; formaAtual = 'boleto'; desenharForma(); marcar('lf-cb'); }
+        else if(l.pix_copia_cola){ L.pix_copia_cola = l.pix_copia_cola; formaAtual = 'pix'; desenharForma(); marcar('lf-pix'); }
+        else if(sg.forma && FORMA[sg.forma] && tipo === 'pagar' && ['boleto', 'ted', 'pix', 'outros'].indexOf(sg.forma) >= 0){ formaAtual = sg.forma; desenharForma(); }
+        if(sg.pessoa_id){ $('lf-pessoa').value = sg.pessoa_id; $('lf-pessoa-txt').value = sg.pessoa_nome; $('lf-pessoa-txt').classList.add('fin-ia-ok'); }
+        else if(l.beneficiario_nome){ $('lf-pessoa-txt').value = l.beneficiario_nome; $('lf-pessoa').value = '';
+          avisos.unshift('Fornecedor novo: ' + l.beneficiario_nome + (l.beneficiario_documento ? ' (' + l.beneficiario_documento + ')' : '') + '. Clique em "+ Inserir nova pessoa" para cadastrar antes de salvar.'); }
+        var setSel = function(id, v){ if(v != null && $(id) && [].some.call($(id).options, function(o){ return String(o.value) === String(v); })){ $(id).value = String(v); $(id).classList.add('fin-ia-ok'); return true; } return false; };
+        var hist = [];
+        if(setSel('lf-class', sg.classificacao_id)) hist.push('classificação');
+        if(setSel('lf-un', sg.unidade_id)) hist.push('cidade');
+        setSel('lf-cc', sg.centro_custo_id); setSel('lf-conta', sg.conta_id);
+        // o próprio arquivo vira anexo do lançamento
+        try { var dt = new DataTransfer(); dt.items.add(file); if($('lf-anexo')) $('lf-anexo').files = dt.files; } catch(e){ avisos.push('Anexe o arquivo manualmente no campo Anexos.'); }
+        atualizar();
+        iaMsg.innerHTML = '<div class="fin-ia-res">✨ <b>Lido pela IA</b> (' + esc({ boleto: 'boleto', nota_fiscal: 'nota fiscal', recibo: 'recibo', fatura: 'fatura', outro: 'documento' }[l.tipo_documento] || 'documento') + ', confiança ' + esc(l.confianca) + '). Os campos com contorno roxo foram preenchidos: <b>confira antes de salvar</b>.' +
+          (hist.length ? '<br>' + esc(hist.join(' e ')) + ' sugerida(s) pelo histórico de ' + esc(sg.pessoa_nome) + ' (' + sg.base + ' lançamento(s)).' : '') +
+          (avisos.length ? '<br>⚠️ ' + avisos.map(esc).join('<br>⚠️ ') : '') + '</div>';
+      } catch(e){ iaMsg.innerHTML = '<div class="fin-erro">' + esc(e.message) + '</div>'; }
+      lendo = false;
+    };
+    $('lf-ia-arq').onchange = function(){ lerIA(this.files[0]); this.value = ''; };
+    ['dragenter', 'dragover'].forEach(function(ev){ dz.addEventListener(ev, function(e){ e.preventDefault(); dz.classList.add('sobre'); }); });
+    ['dragleave', 'drop'].forEach(function(ev){ dz.addEventListener(ev, function(e){ e.preventDefault(); dz.classList.remove('sobre'); }); });
+    dz.addEventListener('drop', function(e){ var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; lerIA(f); });
+  }
   if($('lf-rec') && opcoes.recorrente){ $('lf-rec').checked = true; $('lf-rec-box').style.display = ''; $('lf-pill-parc').style.display = 'none'; }
   if($('lf-rec')) $('lf-rec').onchange = function(){
     var on = this.checked; $('lf-rec-box').style.display = on ? '' : 'none';
