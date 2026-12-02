@@ -7,7 +7,7 @@
 (function(){
 'use strict';
 
-var F = window._FIN = window._FIN || { papel: null, nomes: {}, categorias: [], contas: [], aba: 'painel', filtros: {}, pagina: 0 };
+var F = window._FIN = window._FIN || { papel: null, nomes: {}, categorias: [], contas: [], aba: 'hoje', filtros: {}, pagina: 0 };
 var NIVEL = { leitor: 1, conferente: 2, gestor: 3, super: 4 };
 function pode(p){ return F.papel && NIVEL[F.papel] >= NIVEL[p]; }
 
@@ -175,6 +175,7 @@ function menu(){
   var t = function(id){ return T[id] || TELAS_V1[id]; };
   var M = [
     // (16/11/2026) a Cora não é integrada: as meninas SOBEM o extrato. Saldos (Painel e "Contas e saldos") saíram a pedido do dono.
+    { id: 'hoje', t: '☀️ Hoje', p: 'leitor', subs: [['hoje', 'O que fazer hoje']] },
     { id: 'painel', t: '📊 Painel', p: 'leitor', subs: [['painel', 'Painel'], ['ia_perguntar', '✨ Pergunte ao financeiro'], ['fechamento', '✅ Fechamento do mês'], ['geral', 'Conferência do extrato no mês']] },
     { id: 'kamino', t: '🔎 Conferência Kamino', p: 'leitor', subs: [['kmn_conferir', 'Conferir'], ['kmn_mudancas', 'O que mudou no Kamino'], ['kmn_sync', 'Sincronização']] },
     { id: 'contas', t: '🏦 Extrato', p: 'leitor', subs: [['importar', 'Enviar extrato', 'conferente'], ['extrato', 'Conferência do extrato'], ['conciliacao', 'Conciliação']] },
@@ -197,7 +198,7 @@ function render(){
   var M = menu();
   // compatibilidade: F.aba antigo (ex.: 'alertas', 'extrato') vira a sub-aba
   var achar = function(sub){ for(var i = 0; i < M.length; i++) for(var k = 0; k < M[i].subs.length; k++) if(M[i].subs[k].id === sub) return [M[i], M[i].subs[k]]; return null; };
-  var atual = achar(F.sub || F.aba) || achar('painel') || [M[0], M[0].subs[0]];
+  var atual = achar(F.sub || F.aba) || achar('hoje') || achar('painel') || [M[0], M[0].subs[0]];
   F.aba = atual[0].id; F.sub = atual[1].id;
   root.innerHTML = '<div class="fin-tabs">' + M.map(function(a){ return '<div class="fin-tab' + (a.id === F.aba ? ' on' : '') + '" data-aba="' + a.id + '">' + a.t + '</div>'; }).join('') +
     '<div style="flex:1"></div><span class="fin-sub" style="align-self:center">Você: <b>' + esc(nome(((typeof getUsuarioLogado === 'function') && getUsuarioLogado() || {}).id)) + '</b> · ' + esc({ super: 'Super admin', gestor: 'Gestor', conferente: 'Conferente', leitor: 'Leitura' }[F.papel] || F.papel) + '</span></div>' +

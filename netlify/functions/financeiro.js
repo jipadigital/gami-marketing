@@ -425,6 +425,14 @@ if(IA){
   Object.keys(IA.acoes).forEach(k => { if(ACOES[k]) throw new Error('Ação duplicada: ' + k); if(!IA.perm[k]) throw new Error('Ação sem permissão: ' + k); ACOES[k] = IA.acoes[k]; PERM[k] = IA.perm[k]; });
 }
 
+// ---------- ☀️ HOJE: o que fazer hoje (só leitura)
+let HOJE = null;
+try { HOJE = require('../lib/fin-acoes-hoje')({ rest, lerTodos, svc, FECH }); }
+catch(e){ console.error('[financeiro] hoje indisponível:', e.message); }
+if(HOJE){
+  Object.keys(HOJE.acoes).forEach(k => { if(ACOES[k]) throw new Error('Ação duplicada: ' + k); if(!HOJE.perm[k]) throw new Error('Ação sem permissão: ' + k); ACOES[k] = HOJE.acoes[k]; PERM[k] = HOJE.perm[k]; });
+}
+
 async function nomesPessoas(ids){
   const uniq = [...new Set(ids.filter(x => x && /^[A-Za-z0-9_\-]+$/.test(x)))];
   if(!uniq.length) return {};
