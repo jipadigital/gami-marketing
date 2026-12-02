@@ -158,6 +158,17 @@ exports.handler = async function(event){
     if(!usuario.ativo){
       return { statusCode: 200, headers: cors, body: JSON.stringify({ sucesso:false, erro:'Usuário desativado' }) };
     }
+    // 02/12/2026: quem é de OUTRA MARCA (ex.: vendedor da Juma, lista em crm_config
+    // chave 'marca_juma') usa só o CRM da marca dele, com link próprio. O dashboard
+    // não abre pra essa pessoa. Se a consulta falhar, segue o login normal.
+    try {
+      const rM = await fetch(SUPA_URL + '/rest/v1/crm_config?chave=eq.marca_juma&select=valor&limit=1', { headers: svcHeaders() });
+      const dM = rM.ok ? await rM.json() : [];
+      const listaM = (dM && dM[0] && dM[0].valor && Array.isArray(dM[0].valor.pessoas)) ? dM[0].valor.pessoas : [];
+      if(listaM.indexOf(usuario.pessoa_id) >= 0){
+        return { statusCode: 200, headers: cors, body: JSON.stringify({ sucesso:false, erro:'Email ou username não encontrado' }) };
+      }
+    } catch(e){}
     if(usuario.bloqueado_ate && new Date(usuario.bloqueado_ate) > new Date()){
       return { statusCode: 200, headers: cors, body: JSON.stringify({ sucesso:false, erro:'Conta bloqueada temporariamente. Tente em alguns minutos.' }) };
     }
