@@ -1,4 +1,5 @@
 <!-- v33.62 - SEGURANCA (30/11/2026, varredura no banco): 3 views/MVs derivadas das corridas estavam LEGIVEIS pela chave publica: mv_motoboys_atividade (nome + TELEFONE de 1.382 motoboys), mv_empresas_atividade (2.656 clientes + faturamento) e machine_resumo_diario (receita diaria por cidade). Roteadas pelo proxy (_SUPA_SENSIVEL + TABELAS_LEITURA, com regra de valores). De quebra: os 13 relatorios rel_* e Top da rede liam machine_corridas com a chave publica e voltavam VAZIOS desde o R2 (28/10); agora vao pelo proxy e voltam a ter dado. Lock: docs/seguranca-fechar-machine-derivados.sql -->
+<!-- v33.64 - PONTOS DE TAREFA: 1 ponto por TAREFA de verdade. A trava antiga (pontuada) ficava so no navegador: em outro aparelho ou depois de recarregar as tarefas do servidor, desmarcar e marcar de novo pagava de novo. Agora o ponto leva referencia_id=tarefa_<id> e o servidor e conferido (supaLer) antes de pagar; prazo tambem olha data_limite - 02/12/2026 -->
 <!-- v33.63 - EMPRESAS (Lista completa): a lista AO VIVO da Machine vem INCOMPLETA em cidade grande (paginada com teto de tempo; Maceio ~2.200 empresas) e a loja nao aparecia nem atualizando (Tapioca 7 coqueiros, Suzi). Agora a lista e COMPLETADA com o cadastro espelhado (machine_empresas da cidade, via supaLer paginado, so os campos da lista): quem a Machine nao devolveu entra com os pedidos do mes calculados igual. Aviso discreto de quantas vieram do cadastro - 30/11/2026 -->
 <!-- v33.62 - EMPRESAS (Lista completa): busca por CNPJ/CPF que nao acha na lista AO VIVO da cidade agora procura no CADASTRO COMPLETO da Machine (espelho machine_empresas, todas as cidades, via supaLer) e diz onde a loja esta (outra cidade = troque a cidade; mesma cidade = a Machine nao devolveu na lista ao vivo, clique Atualizar). Caso Suzi: Seu Espeto (Maceio). Tambem corrigida a busca por TELEFONE, que comparava m.telefone (campo inexistente; o item usa m.tel) e nunca achava - 30/11/2026 -->
 <!-- v33.61 - SEGURANCA (30/11/2026): relatorios por intervalo De/Ate (Top clientes e Top motoboys) chamavam empresas_atividade_periodo/motoboys_atividade_periodo DIRETO com a chave publica. Com machine_corridas travada desde o R2 isso voltava VAZIO em silencio; e a RPC seguia executavel pelo anon. Agora as duas estao em _SUPA_SENSIVEL_RPC (interceptor manda pro proxy supabase-read com sessao) e em RPCS_LEITURA. Lock no banco: docs/seguranca-fechar-machine-derivados.sql (tambem fecha mv_empresa_canonica e prospeccao_sinal_machine que ainda abriam pro anon) -->
@@ -51856,9 +51857,27 @@ async function hookTarefaConcluida(tarefa){
   try {
     // Data LOCAL (antes era UTC: tarefa com prazo de hoje concluída depois das 21h contava como atrasada)
     var hojeStr = (typeof tfHojeLocal === 'function') ? tfHojeLocal() : new Date().toISOString().slice(0,10);
-    if(tarefa && tarefa.prazo && tarefa.prazo < hojeStr) return; // atrasada → 0 ponto
+    var _prazoT = tarefa && (tarefa.prazo || tarefa.data_limite);
+    if(_prazoT && String(_prazoT).slice(0,10) < hojeStr) return; // atrasada → 0 ponto
   } catch(e){}
-  await atribuirPontos(user.id, 'tarefa_concluida', { descricao: 'Tarefa: '+(tarefa.titulo||tarefa.text||tarefa.texto||'').slice(0,50) });
+  // 02/12/2026: 1 ponto por TAREFA de verdade. A trava antiga ("pontuada") ficava só no
+  // navegador: em outro aparelho, ou depois que as tarefas recarregavam do servidor, desmarcar
+  // e marcar de novo pagava outra vez (novembro: até 70 pontos a mais numa pessoa). Agora o
+  // ponto leva a id da tarefa (referencia_id) e o servidor é conferido antes de pagar.
+  var _refT = tarefa && tarefa.id ? 'tarefa_' + tarefa.id : null;
+  if(_refT){
+    window._tarefasPontuadas = window._tarefasPontuadas || {};
+    if(window._tarefasPontuadas[_refT]) return; // clique duplo na mesma sessão
+    window._tarefasPontuadas[_refT] = true;
+    try {
+      if(typeof supaLer === 'function'){
+        var _ja = await supaLer('pontos_log', 'pessoa_id=eq.' + encodeURIComponent(user.id) + '&tipo_acao=eq.tarefa_concluida&referencia_id=eq.' + encodeURIComponent(_refT) + '&select=id&limit=1');
+        if(Array.isArray(_ja) && _ja.length) return; // essa tarefa já pagou
+      }
+    } catch(e){ /* não deu pra conferir: paga (a trava da sessão segura o clique duplo) */ }
+  }
+  var _okT = await atribuirPontos(user.id, 'tarefa_concluida', { descricao: 'Tarefa: '+(tarefa.titulo||tarefa.text||tarefa.texto||'').slice(0,50), referencia_id: _refT });
+  if(!_okT && _refT){ try { delete window._tarefasPontuadas[_refT]; } catch(e){} }
 }
 async function hookAnotacao(){
   var user = getUsuarioLogado();
