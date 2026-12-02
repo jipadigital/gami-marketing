@@ -20,6 +20,7 @@ module.exports = function(h){
     entrada_salvar: 'conferente', anexo_enviar: 'conferente', conciliar_auto: 'conferente',
     lanc_estornar: 'gestor', lanc_cancelar: 'gestor', transf_cancelar: 'gestor', cadastro_salvar: 'gestor',
     // recorrências: criar é do dia a dia; mudar valor/pausar/encerrar é do gestor (mexe em todas as contas futuras)
+    lanc_assumir: 'conferente', lanc_cancelar_lote: 'gestor',
     rec_listar: 'leitor', rec_ver: 'leitor', rec_criar: 'conferente', rec_de_lanc: 'conferente', rec_confirmar_valor: 'conferente',
     rec_salvar: 'gestor', rec_status: 'gestor'
   };
@@ -77,8 +78,9 @@ module.exports = function(h){
   function filtroLanc(b){
     const f = [];
     if(b.tipo === 'pagar' || b.tipo === 'receber') f.push('tipo=eq.' + b.tipo);
-    if(b.origem === 'aqui') f.push('origem=eq.manual');
-    if(b.origem === 'kamino') f.push('origem=neq.manual');
+    // da_plataforma = lançado aqui OU conta do Kamino já assumida (v13)
+    if(b.origem === 'aqui') f.push('da_plataforma=is.true');
+    if(b.origem === 'kamino') f.push('da_plataforma=is.false');
     const sit = (Array.isArray(b.situacao) ? b.situacao : []).filter(s => ['pendente', 'atrasado', 'pago', 'cancelado'].indexOf(s) >= 0);
     if(sit.length) f.push('situacao_calc=in.(' + sit.join(',') + ')');
     else f.push('status=neq.cancelado');
@@ -118,7 +120,7 @@ module.exports = function(h){
       const p = await rpc('fin_painel', {});
       const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
       const mais = (iso, d) => { const t = new Date(iso + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10); };
-      const ab = await lerTodos('fin_v_lanc?status=eq.pendente&origem=eq.manual&select=id,tipo,vencimento,valor_final,pessoa_nome,descricao,classificacao_nome,unidade_nome,valor_a_confirmar,recorrencia_id,parcela_num,parcela_total&order=vencimento.asc,id.asc', 20000);
+      const ab = await lerTodos('fin_v_lanc?status=eq.pendente&da_plataforma=is.true&select=id,tipo,vencimento,valor_final,pessoa_nome,descricao,classificacao_nome,unidade_nome,valor_a_confirmar,recorrencia_id,parcela_num,parcela_total&order=vencimento.asc,id.asc', 20000);
       const soma = (tipo, f) => { const l = ab.filter(x => x.tipo === tipo && f(x)); return { valor: Math.round(l.reduce((a, x) => a + Number(x.valor_final), 0) * 100) / 100, qtd: l.length }; };
       const bloco = tipo => { const at = soma(tipo, x => x.vencimento < hoje), hj = soma(tipo, x => x.vencimento === hoje), sm = soma(tipo, x => x.vencimento >= hoje && x.vencimento <= mais(hoje, 7));
         return { atrasado: at.valor, qtd_atrasado: at.qtd, hoje: hj.valor, qtd_hoje: hj.qtd, semana: sm.valor, qtd_semana: sm.qtd }; };
@@ -287,6 +289,29 @@ module.exports = function(h){
       const id = intOk(b.id); if(!id) throw new ErroUsuario('Código inválido');
       return rpc('fin_rec_confirmar_valor', { p_ator: ctx.pessoaId, p_id: id, p_valor: num(b.valor, 'Valor') });
     },
+    // (v13) ASSUMIR contas do Kamino: viram contas da plataforma (editar, baixa, cancelar). ids OU todos da busca.
+    async lanc_assumir(b, ctx){
+      let ids;
+      if(b.todos === true){
+        const f = filtroLanc(Object.assign({}, b, { origem: 'kamino', situacao: [] }));
+        ids = (await lerTodos('fin_v_lanc?select=id&' + f + '&status=eq.pendente&order=id.asc', 20000)).map(x => x.id);
+      } else ids = (Array.isArray(b.ids) ? b.ids : []).map(intOk).filter(Boolean).slice(0, 2000);
+      if(!ids.length) throw new ErroUsuario('Nenhuma conta pendente do Kamino nessa seleção');
+      let assumidas = 0, ignoradas = 0;
+      for(let i = 0; i < ids.length; i += 2000){
+        const r = await rpc('fin_kmn_assumir', { p_ator: ctx.pessoaId, p_ids: ids.slice(i, i + 2000) });
+        assumidas += r.assumidas || 0; ignoradas += r.ignoradas || 0;
+      }
+      return { assumidas, ignoradas };
+    },
+    // (v13) cancelar várias de uma vez (gestor), sempre com motivo. Cada uma é uma transação.
+    async lanc_cancelar_lote(b, ctx){
+      const ids = (Array.isArray(b.ids) ? b.ids : []).map(intOk).filter(Boolean).slice(0, 500), motivo = txt(b.motivo, 500);
+      if(!ids.length) throw new ErroUsuario('Nada selecionado'); if(motivo.length < 10) throw new ErroUsuario('Diga o motivo (mínimo 10 letras)');
+      const ok = [], erros = [];
+      for(const id of ids){ try { await rpc('fin_cancelar_lancamento', { p_ator: ctx.pessoaId, p_id: id, p_motivo: motivo }); ok.push(id); } catch(e){ erros.push('#' + id + ': ' + e.message); } }
+      return { cancelados: ok.length, erros };
+    },
     async lanc_cancelar(b, ctx){
       const id = intOk(b.id), motivo = txt(b.motivo, 500);
       if(!id) throw new ErroUsuario('Código inválido'); if(motivo.length < 10) throw new ErroUsuario('Diga o motivo (mínimo 10 letras)');
@@ -326,7 +351,7 @@ module.exports = function(h){
       if(b.situacao === 'pendentes') f.push('status=eq.pendente');
       if(b.situacao === 'pagos') f.push('status=eq.pago');
       // (02/12/2026) o Kamino parou de receber baixa (set/2026): por padrão a agenda mostra só o lançado aqui
-      if(b.origem !== 'todas') f.push(b.origem === 'kamino' ? 'origem=neq.manual' : 'origem=eq.manual');
+      if(b.origem !== 'todas') f.push(b.origem === 'kamino' ? 'da_plataforma=is.false' : 'da_plataforma=is.true');
       const q = textoBusca(b.q); if(q) f.push('or=(pessoa_nome.ilike.*' + q + '*,descricao.ilike.*' + q + '*)');
       const itens = await lerTodos('fin_v_lanc?select=id,tipo,pessoa_nome,descricao,classificacao_nome,valor,valor_final,juros,multa,desconto,vencimento,status,situacao_calc,conta_id,conta_nome,forma,extrato_id,recorrencia_id,valor_a_confirmar&' + f.join('&') + '&order=vencimento.asc,id.asc', 20000);
       const dias = {};
@@ -347,7 +372,7 @@ module.exports = function(h){
       const un = intOk(b.unidade_id);
       const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), mes = hoje.slice(0, 7);
       const mesRel = k => { const d = new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7) - 1 + k, 1)); return d.toISOString().slice(0, 7); };
-      const r = await lerTodos('fin_v_lanc?tipo=eq.receber&status=neq.cancelado&origem=eq.manual' + (un ? '&unidade_id=eq.' + un : '') +
+      const r = await lerTodos('fin_v_lanc?tipo=eq.receber&status=neq.cancelado&da_plataforma=is.true' + (un ? '&unidade_id=eq.' + un : '') +
         '&select=id,pessoa_id,pessoa_nome,classificacao_nome,valor_final,vencimento,data_pagamento,status&order=id.asc', 50000);
       const v = x => Number(x.valor_final) || 0, soma = l => Math.round(l.reduce((a, x) => a + v(x), 0) * 100) / 100;
       const atr = r.filter(x => x.status === 'pendente' && x.vencimento < hoje);
