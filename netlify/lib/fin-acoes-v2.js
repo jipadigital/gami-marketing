@@ -77,6 +77,8 @@ module.exports = function(h){
   function filtroLanc(b){
     const f = [];
     if(b.tipo === 'pagar' || b.tipo === 'receber') f.push('tipo=eq.' + b.tipo);
+    if(b.origem === 'aqui') f.push('origem=eq.manual');
+    if(b.origem === 'kamino') f.push('origem=neq.manual');
     const sit = (Array.isArray(b.situacao) ? b.situacao : []).filter(s => ['pendente', 'atrasado', 'pago', 'cancelado'].indexOf(s) >= 0);
     if(sit.length) f.push('situacao_calc=in.(' + sit.join(',') + ')');
     else f.push('status=neq.cancelado');
@@ -110,7 +112,23 @@ module.exports = function(h){
       return { unidades, centros, classificacoes, contas, regras };
     },
 
-    async painel(){ return { painel: await rpc('fin_painel', {}) }; },
+    // (02/12/2026) etapa 1 da troca do Kamino: o Painel separa o que foi LANÇADO AQUI do que é cópia do Kamino
+    // (o herdado tem milhares de contas sem baixa no próprio Kamino e distorcia os totais)
+    async painel(){
+      const p = await rpc('fin_painel', {});
+      const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+      const mais = (iso, d) => { const t = new Date(iso + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10); };
+      const ab = await lerTodos('fin_v_lanc?status=eq.pendente&origem=eq.manual&select=id,tipo,vencimento,valor_final,pessoa_nome,descricao,classificacao_nome,unidade_nome,valor_a_confirmar,recorrencia_id,parcela_num,parcela_total&order=vencimento.asc,id.asc', 20000);
+      const soma = (tipo, f) => { const l = ab.filter(x => x.tipo === tipo && f(x)); return { valor: Math.round(l.reduce((a, x) => a + Number(x.valor_final), 0) * 100) / 100, qtd: l.length }; };
+      const bloco = tipo => { const at = soma(tipo, x => x.vencimento < hoje), hj = soma(tipo, x => x.vencimento === hoje), sm = soma(tipo, x => x.vencimento >= hoje && x.vencimento <= mais(hoje, 7));
+        return { atrasado: at.valor, qtd_atrasado: at.qtd, hoje: hj.valor, qtd_hoje: hj.qtd, semana: sm.valor, qtd_semana: sm.qtd }; };
+      const aqui = { pagar: bloco('pagar'), receber: bloco('receber') };
+      const dif = (t, k) => Math.round((Number(p[t][k]) - aqui[t][k]) * 100) / 100;
+      const herdado = { pagar: { atrasado: dif('pagar', 'atrasado'), qtd_atrasado: p.pagar.qtd_atrasado - aqui.pagar.qtd_atrasado },
+                        receber: { atrasado: dif('receber', 'atrasado'), qtd_atrasado: p.receber.qtd_atrasado - aqui.receber.qtd_atrasado } };
+      const contas_pagar = ab.filter(x => x.tipo === 'pagar' && x.vencimento <= mais(hoje, 15)).slice(0, 40);
+      return { painel: Object.assign({}, p, { aqui, herdado, contas_pagar, hoje }) };
+    },
 
     async lanc_listar(b, ctx){
       const pagina = Math.max(0, Math.min(2000, Number(b.pagina) || 0)), tam = Math.min(200, Number(b.tam) || 100);

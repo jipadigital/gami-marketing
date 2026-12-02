@@ -604,7 +604,7 @@ async function painelControle(el){
       (j.inad_cidades.length ? '<table class="fin-tbl pn-tab" style="margin-top:6px"><tbody>' + j.inad_cidades.map(function(x){
         return '<tr data-un="' + esc(x.unidade) + '"><td style="width:42%"><b>' + esc(x.unidade.replace(/^Gam[iy] (Delivery )?/i, '')) + '</b><div class="fin-sub">' + x.empresas + ' empresa(s)</div></td><td><div class="fin-bar"><i style="width:' + (x.total / maxC * 100) + '%;background:#C0392B"></i></div></td><td class="fin-num" style="font-weight:700">' + moeda(x.total) + '</td></tr>';
       }).join('') + '</tbody></table>' : '<div class="fin-vazio">Nenhuma cobrança em atraso.</div>') + '</div>' +
-      '<div class="fin-card"><b style="font-size:13px">Próximos pagamentos</b><div class="fin-sub">Os próximos a vencer no Kamino</div>' +
+      '<div class="fin-card"><b style="font-size:13px">Próximos pagamentos no Kamino</b><div class="fin-sub">Enquanto a troca não termina, o que ainda está sendo lançado lá</div>' +
       (j.proximos.length ? '<table class="fin-tbl pn-tab" style="margin-top:6px"><tbody>' + j.proximos.map(function(x){
         return '<tr data-kid="' + x.id + '"><td style="width:70px"><b>' + dataBR(x.vencimento).slice(0, 5) + '</b><div class="fin-sub">' + diaSemana(x.vencimento).slice(0, 3) + '</div></td><td><b>' + esc(x.pessoa || '-') + '</b><div class="fin-sub">' + esc([x.classificacao, x.unidade].filter(Boolean).join(' · ')) + '</div></td><td class="fin-num" style="font-weight:700">' + moeda(x.valor) + '</td></tr>';
       }).join('') + '</tbody></table>' : '<div class="fin-vazio">Nada a vencer.</div>') + '</div></div>';
@@ -631,12 +631,26 @@ T.painel = async function(el){
     // (16/11/2026) cada card abre a lista por trás do número
     var clic = function(id, html){ return '<div class="pn-clic" id="' + id + '" title="Clique para ver">' + html + '</div>'; };
     h += '<style>.pn-clic{cursor:pointer;border-radius:12px;transition:box-shadow .15s}.pn-clic:hover{box-shadow:0 0 0 2px #0E7AB8}.pn-blk{margin-top:12px}.pn-tab td{padding:6px 8px;font-size:13px}.pn-tab tr{cursor:pointer}.pn-tab tr:hover td{background:var(--surface2)}</style>';
+    var A = p.aqui || { pagar: p.pagar, receber: p.receber }, Hd = p.herdado;
+    h += '<div class="fin-sub" style="font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">Lançado aqui</div>';
     h += '<div class="fin-kpis">' +
-      clic('pn-k1', kpi('A pagar atrasado', moeda(p.pagar.atrasado), n(p.pagar.atrasado) ? '#C0392B' : '', p.pagar.qtd_atrasado + ' lançamento(s) · ver')) +
-      clic('pn-k2', kpi('A pagar hoje', moeda(p.pagar.hoje), '', p.pagar.qtd_hoje + ' · próximos 7 dias ' + moeda(p.pagar.semana))) +
-      clic('pn-k3', kpi('A receber atrasado', moeda(p.receber.atrasado), n(p.receber.atrasado) ? '#C0392B' : '', p.receber.qtd_atrasado + ' cobrança(s) · ver por empresa')) +
-      clic('pn-k4', kpi('A receber 7 dias', moeda(p.receber.semana), '#1D9E75', 'hoje ' + moeda(p.receber.hoje))) +
+      clic('pn-k1', kpi('A pagar atrasado', moeda(A.pagar.atrasado), n(A.pagar.atrasado) ? '#C0392B' : '', A.pagar.qtd_atrasado + ' lançamento(s) · ver')) +
+      clic('pn-k2', kpi('A pagar hoje', moeda(A.pagar.hoje), '', A.pagar.qtd_hoje + ' · próximos 7 dias ' + moeda(A.pagar.semana))) +
+      clic('pn-k3', kpi('A receber atrasado', moeda(A.receber.atrasado), n(A.receber.atrasado) ? '#C0392B' : '', A.receber.qtd_atrasado + ' cobrança(s) · ver')) +
+      clic('pn-k4', kpi('A receber 7 dias', moeda(A.receber.semana), '#1D9E75', 'hoje ' + moeda(A.receber.hoje))) +
       (p.entradas_pendentes ? kpi('Caixa de entrada', String(p.entradas_pendentes), '#D68910', 'documento(s) esperando lançamento') : '') + '</div>';
+    if(Hd && (Hd.pagar.qtd_atrasado || Hd.receber.qtd_atrasado)) h += '<div class="fin-card pn-blk" style="font-size:12px;border-style:dashed">📦 <b>Herdado do Kamino</b> (contas copiadas de lá que estão <b>sem baixa no próprio Kamino</b>; ficam fora dos totais acima até a troca): ' +
+      '<a href="#" id="pn-hp">a pagar atrasado ' + moeda(Hd.pagar.atrasado) + ' (' + Hd.pagar.qtd_atrasado + ')</a> · <a href="#" id="pn-hr">a receber atrasado ' + moeda(Hd.receber.atrasado) + ' (' + Hd.receber.qtd_atrasado + ')</a></div>';
+    // contas a pagar lançadas aqui: clicar abre a conta (editar valor, dar baixa, anexar)
+    var cp = p.contas_pagar || [];
+    h += '<div class="fin-card pn-blk"><div class="fin-row" style="justify-content:space-between"><div><b style="font-size:13px">Contas a pagar</b><div class="fin-sub">Atrasadas e as que vencem nos próximos 15 dias. Clique para ver, editar o valor ou dar baixa.</div></div>' +
+      '<a href="#" id="pn-cp-todas" class="fin-sub">ver todas</a></div>' +
+      (cp.length ? '<table class="fin-tbl pn-tab" style="margin-top:6px"><tbody>' + cp.map(function(x){
+        var atr = x.vencimento < p.hoje;
+        return '<tr data-lid="' + x.id + '"><td style="width:80px"><b' + (atr ? ' style="color:#C0392B"' : '') + '>' + dataBR(x.vencimento).slice(0, 5) + '</b><div class="fin-sub">' + (atr ? 'atrasada' : diaSemana(x.vencimento).slice(0, 3)) + '</div></td>' +
+          '<td><b>' + esc(x.pessoa_nome || x.descricao || '-') + '</b>' + chipRec(Object.assign({ status: 'pendente' }, x)) + (x.parcela_num ? ' <span class="fin-chip" style="background:var(--border)">' + x.parcela_num + '/' + x.parcela_total + '</span>' : '') + '<div class="fin-sub">' + esc([x.classificacao_nome, x.unidade_nome].filter(Boolean).join(' · ')) + '</div></td>' +
+          '<td class="fin-num" style="font-weight:700">' + moeda(x.valor_final) + '</td></tr>';
+      }).join('') + '</tbody></table>' : '<div class="fin-vazio">Nenhuma conta a pagar lançada aqui nos próximos 15 dias. Use <b>+ Novo pagamento</b>.</div>') + '</div>';
     h += '<div id="pn-kmn"><div class="fin-vazio">Carregando conferência e alertas...</div></div>';
     h += '<div class="fin-grid2"><div class="fin-card"><b style="font-size:13px">Classificações mais utilizadas</b><div class="fin-sub">Mês atual x mês anterior (despesas por competência)</div>';
     var max = Math.max.apply(null, p.top_classificacoes.map(function(c){ return Math.max(n(c.atual), n(c.anterior)); }).concat([1]));
@@ -647,10 +661,14 @@ T.painel = async function(el){
     el.innerHTML = h;
     if($('pn-np')) $('pn-np').onclick = function(){ formLanc('pagar', null, { aoSalvar: function(){ T.painel(el); } }); };
     var ir = function(sub, filtro){ if(filtro) Object.keys(filtro).forEach(function(k){ F[k] = filtro[k]; }); U.irPara(sub); };
-    $('pn-k1').onclick = function(){ ir('pagar_lista', { lista_pagar: { situacao: ['atrasado'] } }); };
-    $('pn-k2').onclick = function(){ ir('pagar_central', { central_pagar: { ini: hoje(), fim: addDias(hoje(), 6), situacao: 'pendentes', q: '', rap: '7' } }); };
-    $('pn-k3').onclick = function(){ ir('kmn_rec_receber', { kmnRecreceber: { so: 'atraso', busca: '', unidade: '', pagina: 0 } }); };
-    $('pn-k4').onclick = function(){ ir('receber_lista', { lista_receber: { situacao: ['pendente'], venc_de: hoje(), venc_ate: addDias(hoje(), 6) } }); };
+    $('pn-k1').onclick = function(){ ir('pagar_lista', { lista_pagar: { situacao: ['atrasado'], origem: 'aqui' } }); };
+    $('pn-k2').onclick = function(){ ir('pagar_lista', { lista_pagar: { situacao: ['pendente', 'atrasado'], origem: 'aqui', venc_ate: addDias(hoje(), 7) } }); };
+    $('pn-k3').onclick = function(){ ir('receber_lista', { lista_receber: { situacao: ['atrasado'], origem: 'aqui' } }); };
+    $('pn-k4').onclick = function(){ ir('receber_lista', { lista_receber: { situacao: ['pendente'], origem: 'aqui', venc_de: hoje(), venc_ate: addDias(hoje(), 7) } }); };
+    if($('pn-hp')) $('pn-hp').onclick = function(e){ e.preventDefault(); ir('pagar_lista', { lista_pagar: { situacao: ['atrasado'], origem: 'kamino' } }); };
+    if($('pn-hr')) $('pn-hr').onclick = function(e){ e.preventDefault(); ir('kmn_rec_receber', { kmnRecreceber: { so: 'atraso', busca: '', unidade: '', pagina: 0 } }); };
+    $('pn-cp-todas').onclick = function(e){ e.preventDefault(); ir('pagar_lista', { lista_pagar: { situacao: ['pendente', 'atrasado'], origem: 'aqui' } }); };
+    el.querySelectorAll('tr[data-lid]').forEach(function(tr){ tr.onclick = function(){ verLanc(Number(tr.getAttribute('data-lid')), function(){ T.painel(el); }); }; });
     painelControle(el);
     if($('pn-nr')) $('pn-nr').onclick = function(){ formLanc('receber', null, { aoSalvar: function(){ T.painel(el); } }); };
   } catch(e){ erroEm(el, e); }
@@ -810,6 +828,7 @@ function lista(tipo){
       '<div><div class="fin-lbl">Classificação</div><select class="fin-in" id="li-class">' + optsClass(f.classificacao_id, tipo, 'Todas') + '</select></div>' +
       '<div><div class="fin-lbl">Centro de custo</div><select class="fin-in" id="li-cc">' + optsLista(F.base.centros, f.centro_custo_id, 'Todos') + '</select></div></div>' +
       '<div class="fin-g4" style="margin-top:8px"><div><div class="fin-lbl">Unidade de negócio</div><select class="fin-in" id="li-un">' + optsLista(F.base.unidades, f.unidade_id, 'Todas') + '</select></div>' +
+      '<div><div class="fin-lbl">Origem</div><select class="fin-in" id="li-origem"><option value="">Todas</option><option value="aqui"' + (f.origem === 'aqui' ? ' selected' : '') + '>Lançado aqui</option><option value="kamino"' + (f.origem === 'kamino' ? ' selected' : '') + '>Veio do Kamino</option></select></div>' +
       '<div><div class="fin-lbl">Ordenar por</div><select class="fin-in" id="li-ordem"><option value="">Vencimento</option><option value="pagamento"' + (f.ordem === 'pagamento' ? ' selected' : '') + '>Data de pagamento</option><option value="recente"' + (f.ordem === 'recente' ? ' selected' : '') + '>Mais recentes</option></select></div></div>' +
       '<div class="fin-row" style="justify-content:flex-end;margin-top:10px"><button class="fin-bt" id="li-limpar">Limpar</button><button class="fin-bt pri" id="li-buscar">Buscar</button></div></div></div>' +
       '<div class="fin-row" style="margin-bottom:8px"><input class="fin-in" id="li-q" placeholder="Busca rápida: pessoa, descrição, classificação" value="' + esc(f.q || '') + '" style="flex:1;min-width:200px"><button class="fin-bt pri" id="li-qok">Buscar</button>' +
@@ -821,7 +840,7 @@ function lista(tipo){
       F['lista_' + tipo] = { pessoa_id: $('li-pessoa').value, pessoa_nome: $('li-pessoa-txt').value, conta_id: g('conta'), situacao: [].map.call(el.querySelectorAll('[data-sit]:checked'), function(x){ return x.getAttribute('data-sit'); }),
         venc_de: g('venc_de'), venc_ate: g('venc_ate'), pag_de: g('pag_de'), pag_ate: g('pag_ate'), comp_de: g('comp_de'), comp_ate: g('comp_ate'), codigo: g('codigo'), valor: g('valor'),
         descricao: g('descricao'), forma: g('forma'), conciliado: g('conciliado'), anexo: g('anexo'), nf: g('nf'), observacao: g('observacao'), classificacao_id: g('class'),
-        centro_custo_id: g('cc'), unidade_id: g('un'), ordem: g('ordem'), q: g('q') };
+        centro_custo_id: g('cc'), unidade_id: g('un'), ordem: g('ordem'), origem: g('origem'), q: g('q') };
       if(tipo === 'receber') cidadeReceber(g('un'));
       F['pag_' + tipo] = 0;
     }
@@ -840,7 +859,7 @@ function lista(tipo){
         (pags > 1 ? '<span class="fin-row"><button class="fin-bt" id="li-ant"' + (F['pag_' + tipo] <= 0 ? ' disabled' : '') + '>‹</button><span class="fin-sub">Página ' + (F['pag_' + tipo] + 1) + ' de ' + pags + '</span><button class="fin-bt" id="li-prox"' + (F['pag_' + tipo] + 1 >= pags ? ' disabled' : '') + '>›</button></span>' : '') + '</div>' +
         '<div class="fin-card" style="padding:0;overflow-x:auto"><table class="fin-tbl"><thead><tr><th>' + (pode('conferente') ? '<input type="checkbox" id="li-all">' : '') + '</th><th>#</th><th>Pessoa</th><th>Detalhe</th><th>Unidade</th><th class="fin-num">Valor (R$)</th><th>Vencimento</th><th>' + (tipo === 'pagar' ? 'Pago' : 'Recebido') + '</th><th>Situação</th></tr></thead><tbody>' +
         j.itens.map(function(l){ return '<tr class="clic" data-id="' + l.id + '"><td>' + (l.status === 'pendente' && pode('conferente') ? '<input type="checkbox" data-sel="' + l.id + '">' : '') + '</td><td class="fin-sub">' + l.id + '</td><td><b>' + esc(l.pessoa_nome || '-') + '</b></td>' +
-          '<td>' + esc(l.classificacao_nome || '') + ' <span class="fin-sub">' + esc(l.descricao || '') + '</span>' + (l.parcela_num ? ' <span class="fin-chip" style="background:var(--border)">' + l.parcela_num + '/' + l.parcela_total + '</span>' : '') + chipRec(l) + (n(l.anexos) ? ' 📎' : '') + '</td>' +
+          '<td>' + esc(l.classificacao_nome || '') + ' <span class="fin-sub">' + esc(l.descricao || '') + '</span>' + (l.parcela_num ? ' <span class="fin-chip" style="background:var(--border)">' + l.parcela_num + '/' + l.parcela_total + '</span>' : '') + chipRec(l) + (l.origem && l.origem !== 'manual' ? ' <span class="fin-chip" style="background:rgba(127,140,141,.15);color:#7F8C8D" title="Copiado do Kamino: só leitura até a troca">Kamino</span>' : '') + (n(l.anexos) ? ' 📎' : '') + '</td>' +
           '<td class="fin-sub">' + esc(l.unidade_nome || '') + (l.rateio && l.rateio.length ? ' (rateado)' : '') + '</td><td class="fin-num"><b>' + moeda(l.valor_final).replace('R$ ', '') + '</b></td><td>' + dataBR(l.vencimento) + '</td><td>' + dataBR(l.data_pagamento) + '</td>' +
           '<td>' + chipSit(l.situacao_calc, tipo) + (l.extrato_id ? ' <span title="Conciliado com o extrato">🔗</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
       out.querySelectorAll('tr[data-id]').forEach(function(tr){ tr.onclick = function(e){ if(e.target.type === 'checkbox') return; verLanc(Number(tr.getAttribute('data-id')), function(){ lista(tipo)(el); }); }; });
