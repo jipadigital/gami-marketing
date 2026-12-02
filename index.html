@@ -1,4 +1,5 @@
 <!-- v33.62 - SEGURANCA (30/11/2026, varredura no banco): 3 views/MVs derivadas das corridas estavam LEGIVEIS pela chave publica: mv_motoboys_atividade (nome + TELEFONE de 1.382 motoboys), mv_empresas_atividade (2.656 clientes + faturamento) e machine_resumo_diario (receita diaria por cidade). Roteadas pelo proxy (_SUPA_SENSIVEL + TABELAS_LEITURA, com regra de valores). De quebra: os 13 relatorios rel_* e Top da rede liam machine_corridas com a chave publica e voltavam VAZIOS desde o R2 (28/10); agora vao pelo proxy e voltam a ter dado. Lock: docs/seguranca-fechar-machine-derivados.sql -->
+<!-- v33.66 - 1o ACESSO: campo de username vem preenchido com o username atual e sem autofill (iPhone colocava o e-mail e travava); erro explica que nao e o e-mail - 02/12/2026 -->
 <!-- v33.65 - LOGIN DO DIA: aba aberta de um dia pro outro nao ganhava o login do dia novo; agora reconfere ao voltar pra aba e a cada 15 min (trava 1x/dia evita dobro) - 02/12/2026 -->
 <!-- v33.64 - PONTOS DE TAREFA: 1 ponto por TAREFA de verdade. A trava antiga (pontuada) ficava so no navegador: em outro aparelho ou depois de recarregar as tarefas do servidor, desmarcar e marcar de novo pagava de novo. Agora o ponto leva referencia_id=tarefa_<id> e o servidor e conferido (supaLer) antes de pagar; prazo tambem olha data_limite - 02/12/2026 -->
 <!-- v33.63 - EMPRESAS (Lista completa): a lista AO VIVO da Machine vem INCOMPLETA em cidade grande (paginada com teto de tempo; Maceio ~2.200 empresas) e a loja nao aparecia nem atualizando (Tapioca 7 coqueiros, Suzi). Agora a lista e COMPLETADA com o cadastro espelhado (machine_empresas da cidade, via supaLer paginado, so os campos da lista): quem a Machine nao devolveu entra com os pedidos do mes calculados igual. Aviso discreto de quantas vieram do cadastro - 30/11/2026 -->
@@ -17546,6 +17547,7 @@ async function definirUsername(pessoaId, username){
   }
   // Apenas letras/números/_/.
   if(!/^[a-z0-9_.]+$/.test(username)){
+    if(username.indexOf('@') >= 0) return { sucesso: false, erro: 'O username não é o e-mail. Use só letras e números, ex.: ' + username.split('@')[0].replace(/[^a-z0-9_.]/g, '') };
     return { sucesso: false, erro: 'Use só letras minúsculas, números, _ e .' };
   }
   
@@ -17901,7 +17903,10 @@ function abrirPrimeiroAcesso(usuario){
     + '<div id="pa-erro" style="display:none;background:#FEE;color:#C02020;padding:10px;border-radius:8px;font-size:12px;margin-bottom:14px;text-align:center"></div>'
     + (!usuario.username_escolhido ? '<div style="margin-bottom:18px">'
         + '<label style="font-size:11px;color:#56627a;font-weight:700;display:block;margin-bottom:6px;text-transform:uppercase">1. Escolha seu username</label>'
-        + '<input type="text" id="pa-username" maxlength="20" pattern="[a-z0-9_.]+" '
+        // v33.66: o iPhone preenchia este campo com o e-mail (e "@" não vale) e a pessoa travava
+        // no 1º acesso. Agora vem com o username que já existe e sem preenchimento automático.
+        + '<input type="text" id="pa-username" name="gami_apelido" maxlength="20" pattern="[a-z0-9_.]+" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" '
+        + 'value="' + (/^[a-z0-9_.]{3,20}$/.test(String(usuario.username || '')) ? usuario.username : '') + '" '
         + 'style="width:100%;padding:11px 14px;border:1.5px solid #DDE3EB;border-radius:10px;font-size:14px;font-family:inherit" '
         + 'placeholder="ex: kelvin.silva ou maria_2026">'
         + '<div style="font-size:10px;color:#9DB4D6;margin-top:4px">3-20 caracteres, só letras minúsculas, números, _ e .</div>'
