@@ -600,11 +600,7 @@ async function painelControle(el){
       (c.problema ? '<div class="pn-clic" id="pn-c5">' + kpi('Divergentes e suspeitos', String(c.problema), '#C0392B', 'marcados na conferência') + '</div>' : '') +
       '</div></div>';
     var maxC = Math.max.apply(null, j.inad_cidades.map(function(x){ return x.total; }).concat([1]));
-    h += '<div class="fin-grid2 pn-blk"><div class="fin-card"><b style="font-size:13px">Inadimplência por cidade</b><div class="fin-sub">Clique na cidade para ver as empresas em atraso</div>' +
-      (j.inad_cidades.length ? '<table class="fin-tbl pn-tab" style="margin-top:6px"><tbody>' + j.inad_cidades.map(function(x){
-        return '<tr data-un="' + esc(x.unidade) + '"><td style="width:42%"><b>' + esc(x.unidade.replace(/^Gam[iy] (Delivery )?/i, '')) + '</b><div class="fin-sub">' + x.empresas + ' empresa(s)</div></td><td><div class="fin-bar"><i style="width:' + (x.total / maxC * 100) + '%;background:#C0392B"></i></div></td><td class="fin-num" style="font-weight:700">' + moeda(x.total) + '</td></tr>';
-      }).join('') + '</tbody></table>' : '<div class="fin-vazio">Nenhuma cobrança em atraso.</div>') + '</div>' +
-      '<div class="fin-card"><b style="font-size:13px">Próximos pagamentos no Kamino</b><div class="fin-sub">Enquanto a troca não termina, o que ainda está sendo lançado lá</div>' +
+    h += '<div class="pn-blk"><div class="fin-card"><b style="font-size:13px">Próximos pagamentos no Kamino</b><div class="fin-sub">Enquanto a troca não termina, o que ainda está sendo lançado lá</div>' +
       (j.proximos.length ? '<table class="fin-tbl pn-tab" style="margin-top:6px"><tbody>' + j.proximos.map(function(x){
         return '<tr data-kid="' + x.id + '"><td style="width:70px"><b>' + dataBR(x.vencimento).slice(0, 5) + '</b><div class="fin-sub">' + diaSemana(x.vencimento).slice(0, 3) + '</div></td><td><b>' + esc(x.pessoa || '-') + '</b><div class="fin-sub">' + esc([x.classificacao, x.unidade].filter(Boolean).join(' · ')) + '</div></td><td class="fin-num" style="font-weight:700">' + moeda(x.valor) + '</td></tr>';
       }).join('') + '</tbody></table>' : '<div class="fin-vazio">Nada a vencer.</div>') + '</div></div>';
@@ -639,8 +635,7 @@ T.painel = async function(el){
       clic('pn-k3', kpi('A receber atrasado', moeda(A.receber.atrasado), n(A.receber.atrasado) ? '#C0392B' : '', A.receber.qtd_atrasado + ' cobrança(s) · ver')) +
       clic('pn-k4', kpi('A receber 7 dias', moeda(A.receber.semana), '#1D9E75', 'hoje ' + moeda(A.receber.hoje))) +
       (p.entradas_pendentes ? kpi('Caixa de entrada', String(p.entradas_pendentes), '#D68910', 'documento(s) esperando lançamento') : '') + '</div>';
-    if(Hd && (Hd.pagar.qtd_atrasado || Hd.receber.qtd_atrasado)) h += '<div class="fin-card pn-blk" style="font-size:12px;border-style:dashed">📦 <b>Herdado do Kamino</b> (contas copiadas de lá que estão <b>sem baixa no próprio Kamino</b>; ficam fora dos totais acima até a troca): ' +
-      '<a href="#" id="pn-hp">a pagar atrasado ' + moeda(Hd.pagar.atrasado) + ' (' + Hd.pagar.qtd_atrasado + ')</a> · <a href="#" id="pn-hr">a receber atrasado ' + moeda(Hd.receber.atrasado) + ' (' + Hd.receber.qtd_atrasado + ')</a></div>';
+    if(Hd && (Hd.pagar.qtd_atrasado || Hd.receber.qtd_atrasado)) h += '<div class="fin-sub pn-blk" style="font-size:12px">Os totais mostram só o que é lançado aqui. As contas antigas copiadas do Kamino (que lá ficaram sem baixa desde setembro) não entram nas contas: <a href="#" id="pn-hp">ver as do Kamino</a>.</div>';
     // contas a pagar lançadas aqui: clicar abre a conta (editar valor, dar baixa, anexar)
     var cp = p.contas_pagar || [];
     h += '<div class="fin-card pn-blk"><div class="fin-row" style="justify-content:space-between"><div><b style="font-size:13px">Contas a pagar</b><div class="fin-sub">Atrasadas e as que vencem nos próximos 15 dias. Clique para ver, editar o valor ou dar baixa.</div></div>' +
@@ -665,8 +660,7 @@ T.painel = async function(el){
     $('pn-k2').onclick = function(){ ir('pagar_lista', { lista_pagar: { situacao: ['pendente', 'atrasado'], origem: 'aqui', venc_ate: addDias(hoje(), 7) } }); };
     $('pn-k3').onclick = function(){ ir('receber_lista', { lista_receber: { situacao: ['atrasado'], origem: 'aqui' } }); };
     $('pn-k4').onclick = function(){ ir('receber_lista', { lista_receber: { situacao: ['pendente'], origem: 'aqui', venc_de: hoje(), venc_ate: addDias(hoje(), 7) } }); };
-    if($('pn-hp')) $('pn-hp').onclick = function(e){ e.preventDefault(); ir('pagar_lista', { lista_pagar: { situacao: ['atrasado'], origem: 'kamino' } }); };
-    if($('pn-hr')) $('pn-hr').onclick = function(e){ e.preventDefault(); ir('kmn_rec_receber', { kmnRecreceber: { so: 'atraso', busca: '', unidade: '', pagina: 0 } }); };
+    if($('pn-hp')) $('pn-hp').onclick = function(e){ e.preventDefault(); ir('pagar_lista', { lista_pagar: { situacao: ['pendente', 'atrasado'], origem: 'kamino' } }); };
     $('pn-cp-todas').onclick = function(e){ e.preventDefault(); ir('pagar_lista', { lista_pagar: { situacao: ['pendente', 'atrasado'], origem: 'aqui' } }); };
     el.querySelectorAll('tr[data-lid]').forEach(function(tr){ tr.onclick = function(){ verLanc(Number(tr.getAttribute('data-lid')), function(){ T.painel(el); }); }; });
     painelControle(el);
@@ -811,7 +805,7 @@ function lista(tipo){
   return async function(el){
     css2(); carregando(el);
     try { await base(); } catch(e){ return erroEm(el, e); }
-    var f = F['lista_' + tipo] = Object.assign({ situacao: ['pendente', 'atrasado'] }, F['lista_' + tipo] || {});
+    var f = F['lista_' + tipo] = Object.assign({ situacao: ['pendente', 'atrasado'], origem: 'aqui' }, F['lista_' + tipo] || {});
     F['pag_' + tipo] = F['pag_' + tipo] || 0;
     var chk = function(v, t){ return '<label style="display:flex;gap:4px;align-items:center;font-size:12px"><input type="checkbox" data-sit="' + v + '"' + (f.situacao.indexOf(v) >= 0 ? ' checked' : '') + '>' + t + '</label>'; };
     var sel3 = function(id, v, a, b){ return '<select class="fin-in" id="' + id + '"><option value="">Indiferente</option><option value="sim"' + (v === 'sim' ? ' selected' : '') + '>' + a + '</option><option value="nao"' + (v === 'nao' ? ' selected' : '') + '>' + b + '</option></select>'; };
@@ -949,7 +943,7 @@ T.receber_dash = async function(el){
     el.innerHTML = h;
     $('rd-un').onchange = function(){ cidadeReceber(this.value); T.receber_dash(el); };
     // (16/11/2026) clicar na inadimplência abre a lista por empresa (Receber › Recorrências, só com atraso, maior dívida primeiro)
-    if($('rd-inad')) $('rd-inad').onclick = function(){ F.kmnRecreceber = { so: 'atraso', busca: '', pagina: 0 }; U.irPara('kmn_rec_receber'); };
+    if($('rd-inad')) $('rd-inad').onclick = function(){ F.lista_receber = { situacao: ['atrasado'], origem: 'aqui' }; U.irPara('receber_lista'); };
     if($('rd-novo')) $('rd-novo').onclick = function(){ formLanc('receber', null, { aoSalvar: function(){ T.receber_dash(el); } }); };
     el.querySelectorAll('[data-lanc]').forEach(function(tr){ tr.onclick = function(){ verLanc(Number(tr.getAttribute('data-lanc')), function(){ T.receber_dash(el); }); }; });
   } catch(e){ erroEm(el, e); }

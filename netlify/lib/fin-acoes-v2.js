@@ -325,6 +325,8 @@ module.exports = function(h){
       const f = ['tipo=eq.' + tipo, 'status=neq.cancelado', 'vencimento=gte.' + ini, 'vencimento=lte.' + fim];
       if(b.situacao === 'pendentes') f.push('status=eq.pendente');
       if(b.situacao === 'pagos') f.push('status=eq.pago');
+      // (02/12/2026) o Kamino parou de receber baixa (set/2026): por padrão a agenda mostra só o lançado aqui
+      if(b.origem !== 'todas') f.push(b.origem === 'kamino' ? 'origem=neq.manual' : 'origem=eq.manual');
       const q = textoBusca(b.q); if(q) f.push('or=(pessoa_nome.ilike.*' + q + '*,descricao.ilike.*' + q + '*)');
       const itens = await lerTodos('fin_v_lanc?select=id,tipo,pessoa_nome,descricao,classificacao_nome,valor,valor_final,juros,multa,desconto,vencimento,status,situacao_calc,conta_id,conta_nome,forma,extrato_id,recorrencia_id,valor_a_confirmar&' + f.join('&') + '&order=vencimento.asc,id.asc', 20000);
       const dias = {};
@@ -340,7 +342,30 @@ module.exports = function(h){
       return { dias: Object.values(dias), atrasados_antes: { qtd: atrasados.length, total: atrasados.reduce((a, l) => a + Number(l.valor_final), 0), itens: atrasados.slice(0, 200) } };
     },
 
-    async receber_dash(b){ return { dash: await rpc('fin_receber_dash', { p_unidade: intOk(b.unidade_id) }) }; },
+    // (02/12/2026) calculado aqui (só lançamentos da plataforma): o do banco somava as cobranças do Kamino sem baixa
+    async receber_dash(b){
+      const un = intOk(b.unidade_id);
+      const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), mes = hoje.slice(0, 7);
+      const mesRel = k => { const d = new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7) - 1 + k, 1)); return d.toISOString().slice(0, 7); };
+      const r = await lerTodos('fin_v_lanc?tipo=eq.receber&status=neq.cancelado&origem=eq.manual' + (un ? '&unidade_id=eq.' + un : '') +
+        '&select=id,pessoa_id,pessoa_nome,classificacao_nome,valor_final,vencimento,data_pagamento,status&order=id.asc', 50000);
+      const v = x => Number(x.valor_final) || 0, soma = l => Math.round(l.reduce((a, x) => a + v(x), 0) * 100) / 100;
+      const atr = r.filter(x => x.status === 'pendente' && x.vencimento < hoje);
+      const dias = x => Math.round((Date.parse(hoje) - Date.parse(x.vencimento)) / 864e5);
+      const aging = {};
+      atr.forEach(x => { const k = x.pessoa_nome || '(sem pessoa)'; const a = aging[k] = aging[k] || { pessoa: k, d30: 0, d60: 0, d90: 0, d90mais: 0, total: 0 }; const d = dias(x);
+        a[d <= 30 ? 'd30' : d <= 60 ? 'd60' : d <= 90 ? 'd90' : 'd90mais'] += v(x); a.total += v(x); });
+      const meses = [];
+      for(let k = -5; k <= 0; k++){ const m = mesRel(k), l = r.filter(x => String(x.vencimento).slice(0, 7) === m); if(l.length) meses.push({ mes: m, emitido: soma(l), recebido: soma(l.filter(x => x.status === 'pago')) }); }
+      const ult = (l, ord) => l.slice().sort(ord).slice(0, 8);
+      return { dash: {
+        venc_mes: soma(r.filter(x => String(x.vencimento).slice(0, 7) === mes)), venc_mes_ant: soma(r.filter(x => String(x.vencimento).slice(0, 7) === mesRel(-1))),
+        inadimplencia: soma(atr), qtd_inadimplentes: new Set(atr.map(x => x.pessoa_id || x.pessoa_nome)).size,
+        ultimos_recebidos: ult(r.filter(x => x.status === 'pago'), (a, b) => String(b.data_pagamento).localeCompare(String(a.data_pagamento)) || b.id - a.id),
+        ultimos_atrasados: ult(atr, (a, b) => String(b.vencimento).localeCompare(String(a.vencimento)) || b.id - a.id),
+        meses, aging: Object.values(aging).sort((a, b) => b.total - a.total).slice(0, 50)
+      } };
+    },
 
     async rel_dre(b){
       const ano = Number(b.ano) || new Date().getFullYear();
