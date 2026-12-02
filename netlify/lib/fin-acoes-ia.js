@@ -163,7 +163,7 @@ module.exports = function(h){
     }
     const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
     return 'Você é o assistente do Financeiro da Gâmi Delivery (empresa de entregas por motoboy em 8 cidades do Nordeste). Responde perguntas da equipe financeira em português do Brasil, consultando os dados com as ferramentas (todas só leem; você não altera nada).\n' +
-      'Regras: use sempre as ferramentas antes de afirmar número; nunca invente valores. Valores em R$ no formato brasileiro (R$ 1.234,56). Diga o período e o critério usados (por competência, vencimento ou pagamento). Seja direto: comece pela resposta, depois um detalhe curto; use tabela simples (markdown) quando houver vários itens. Não use travessão.\n' +
+      'Regras: use sempre as ferramentas antes de afirmar número; nunca invente valores. Valores em R$ no formato brasileiro (R$ 1.234,56). Diga o período e o critério usados (por competência, vencimento ou pagamento). Seja direto e CURTO (no máximo umas 120 palavras): comece pela resposta, depois um detalhe curto; use tabela simples (markdown, no máximo 10 linhas) quando houver vários itens. Peça os dados que precisar de uma vez só (várias ferramentas na mesma rodada). Não use travessão.\n' +
       'Os totais vêm do que foi LANÇADO NA PLATAFORMA. A cópia do Kamino tem milhares de contas sem baixa (o Kamino parou de receber baixa em set/2026), então só inclua dados do Kamino se a pessoa pedir, avisando que não são confiáveis. Se a resposta vier zerada porque ainda não há lançamentos na plataforma, diga isso claramente.\n' +
       'Se a pergunta for ambígua (ex.: período não dito), assuma o mais provável (mês atual ou anterior), diga o que assumiu e responda.\n' +
       'Hoje é ' + hoje + '.\n' + cacheCad;
@@ -229,12 +229,13 @@ module.exports = function(h){
       let resp;
       try {
         resp = await anthropic().beta.messages.create({
-          model: MODELO, max_tokens: 4000,
+          model: MODELO, max_tokens: 1500,
           betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
           output_config: { effort: 'low' },
           system: sys, tools: FERRAMENTAS, messages: msgs,
-        });
+        }, { timeout: 8500 });   // o Netlify corta a função em ~10 s: melhor avisar do que cair num erro genérico
       } catch(e){
+        if(e && (e.name === 'APIConnectionTimeoutError' || /timed? ?out/i.test(e.message || ''))) throw new ErroUsuario('A resposta demorou demais. Tente uma pergunta mais específica (ex.: um mês e uma cidade).', 504);
         if(e && e.status === 429) throw new ErroUsuario('A IA está ocupada agora. Tente de novo em 1 minuto.', 429);
         throw new ErroUsuario('Não consegui falar com a IA agora. Tente de novo.', 502);
       }
@@ -243,9 +244,9 @@ module.exports = function(h){
       const usos = resp.content.filter(c => c.type === 'tool_use');
       if(resp.stop_reason === 'tool_use' && usos.length){
         const resultados = [];
-        for(const u of usos){
-          let out, erro = false;
-          try { out = await executarFerramenta(u.name, u.input || {}, ctx); } catch(e){ out = { erro: e.message || 'falhou' }; erro = true; }
+        const saidas = await Promise.all(usos.map(u => executarFerramenta(u.name, u.input || {}, ctx).then(out => ({ out, erro: false }), e => ({ out: { erro: e.message || 'falhou' }, erro: true }))));
+        for(let i = 0; i < usos.length; i++){
+          const u = usos[i], out = saidas[i].out, erro = saidas[i].erro;
           resultados.push({ type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(out).slice(0, 60000), is_error: erro });
         }
         msgs = msgs.concat([{ role: 'user', content: resultados }]);
