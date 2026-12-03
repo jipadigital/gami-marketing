@@ -1,4 +1,5 @@
 <!-- v33.62 - SEGURANCA (30/11/2026, varredura no banco): 3 views/MVs derivadas das corridas estavam LEGIVEIS pela chave publica: mv_motoboys_atividade (nome + TELEFONE de 1.382 motoboys), mv_empresas_atividade (2.656 clientes + faturamento) e machine_resumo_diario (receita diaria por cidade). Roteadas pelo proxy (_SUPA_SENSIVEL + TABELAS_LEITURA, com regra de valores). De quebra: os 13 relatorios rel_* e Top da rede liam machine_corridas com a chave publica e voltavam VAZIOS desde o R2 (28/10); agora vao pelo proxy e voltam a ter dado. Lock: docs/seguranca-fechar-machine-derivados.sql -->
+<!-- v33.68 - PROSPECCAO EM CAMPO: loja que ja e CLIENTE (status ativa = pedindo, e empresa Machine ativa) nao aparece mais na lista/mapa/exportacao de prospeccao por padrao; pra ver, marcar o chip "Ativa". Pedido do dono - 03/12/2026 -->
 <!-- v33.67 - MURAL: recado agora aceita ate 2000 caracteres (era 500) e mostra os PARAGRAFOS (Enter quebra linha; o recado postado respeita as quebras). Ctrl+Enter segue postando - 03/12/2026 -->
 <!-- v33.66 - 1o ACESSO: campo de username vem preenchido com o username atual e sem autofill (iPhone colocava o e-mail e travava); erro explica que nao e o e-mail - 02/12/2026 -->
 <!-- v33.65 - LOGIN DO DIA: aba aberta de um dia pro outro nao ganhava o login do dia novo; agora reconfere ao voltar pra aba e a cada 15 min (trava 1x/dia evita dobro) - 02/12/2026 -->
@@ -8797,6 +8798,9 @@ function _campoLojasFiltradas(){
     if(fCidade){ var slug = l.cidade_slug || _campoSlug(l.cidade); if(slug !== fCidade) return false; }
     if(fCat && (l.segmento||'').trim() !== fCat) return false; // filtro por categoria (segmento)
     if(selSt.length && selSt.indexOf(l.status||'prospect') < 0) return false; // status marcados (lojas: prospect/ativada/ativa/perdida)
+    // 03/12/2026 (pedido do dono): loja que já é CLIENTE (ativa = pedindo) não é prospecção.
+    // Sem filtro marcado ela some da lista/mapa; pra ver as ativas, marcar o chip "🟢 Ativa".
+    if(!selSt.length && l.status==='ativa') return false;
     if(lojasComVisitaNoPeriodo && !lojasComVisitaNoPeriodo[l.id]) return false;
     if(fBusca){
       var hay = ((l.nome||'')+' '+(l.bairro||'')+' '+(l.endereco||'')+' '+(l.cidade||'')).toLowerCase();
@@ -10253,6 +10257,7 @@ function _campoMachineFiltrada(){
     if(prosp[s+'|'+(e.nome||'').trim().toLowerCase()]) return; // já é loja de prospecção
     if(_exclM){ var _dm=_campoDonoCrm(e.nome, '', s); if(_dm && _dm!==_meM) return; } // já está no CRM de outro
     if(selSt.length && !_machineBate(e)) return; // status marcados
+    if(!selSt.length && e._status==='ativa') return; // 03/12/2026: cliente pedindo não é prospecção (chip "Ativa" mostra)
     if(fBusca && ((e.nome||'')+' '+(e.bairro||'')).toLowerCase().indexOf(fBusca)<0) return;
     out.push(e);
   }); });
