@@ -180,16 +180,25 @@ module.exports = function(h){
       if(modo === 'recorrente'){
         // vira um modelo: o banco gera este vencimento e os próximos sozinho, todo período
         const o = recOpcoes(b.parcelamento);
+        // (v16) confirmando uma recorrência do Kamino: confere antes que não foi confirmada, e registra depois
+        const kmnSerie = tipo === 'pagar' ? txt(b.kmn_serie, 100) : '';
+        if(kmnSerie){
+          const [dec] = (await rest('fin_kmn_rec_decisoes?serie=eq.' + encodeURIComponent(kmnSerie) + '&select=decisao,recorrencia_id')).data || [];
+          if(dec && dec.decisao === 'confirmada') throw new ErroUsuario('Esta recorrência do Kamino já foi confirmada (recorrência #' + dec.recorrencia_id + ')');
+        }
         const r = await rpc('fin_rec_criar', { p_ator: ctx.pessoaId, p_tipo: tipo, p_modelo: modeloDe(base), p_valor: base.valor, p_variavel: o.variavel,
           p_freq: o.frequencia, p_inicio: base.vencimento, p_comp: base.competencia, p_fim: o.fim });
         const ids = Array.isArray(r.ids) ? r.ids : [];
+        let avisoKmn = '';
+        if(kmnSerie){ try { await rpc('fin_kmn_rec_decidir', { p_ator: ctx.pessoaId, p_serie: kmnSerie, p_decisao: 'confirmada', p_recorrencia: r.id, p_motivo: null }); }
+          catch(e){ avisoKmn = 'A recorrência #' + r.id + ' foi criada, mas não ficou marcada como confirmada na lista do Kamino: avise a gestora.'; } }
         let aviso = null;
         if(ids[0] && (base.codigo_barras || base.pix_copia_cola || base.nf_numero || base.juros || base.multa || base.desconto)){
           try { await rpc('fin_editar_lancamento', { p_ator: ctx.pessoaId, p_id: ids[0], i: base }); }
           catch(e){ aviso = 'A recorrência foi criada, mas o boleto/Pix/NF ou juros e desconto do 1º mês não entraram: abra a conta #' + ids[0] + ' e complete.'; }
         }
         aviso = (await ligarEntrada(b, ctx, ids[0])) || aviso;
-        return { ok: true, ids, recorrencia_id: r.id, aviso };
+        return { ok: true, ids, recorrencia_id: r.id, aviso: aviso || avisoKmn || null };
       }
       if(modo === 'compra' || modo === 'mensal'){
         const n = Math.round(Number(b.parcelamento.parcelas));

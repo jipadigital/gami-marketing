@@ -206,7 +206,7 @@ async function formLanc(tipo, lanc, opcoes){
   var L = lanc || {};
   if(REC) L = Object.assign({}, REC.modelo || {}, { valor: REC.valor, vencimento: REC.inicio, pessoa_nome: REC.pessoa_nome });
   var forma = L.forma || (tipo === 'pagar' ? 'pix' : 'pix_conta');
-  var titulo = REC ? ('Editar recorrência #' + REC.id) : ed ? ('Editar ' + (tipo === 'pagar' ? 'pagamento' : 'recebimento') + ' #' + L.id) : (tipo === 'pagar' ? 'Novo pagamento' : 'Novo recebimento');
+  var titulo = opcoes.kmn_serie ? 'Confirmar recorrência do Kamino' : REC ? ('Editar recorrência #' + REC.id) : ed ? ('Editar ' + (tipo === 'pagar' ? 'pagamento' : 'recebimento') + ' #' + L.id) : (tipo === 'pagar' ? 'Novo pagamento' : 'Novo recebimento');
   var m = modal('<div class="fin-row" style="justify-content:space-between"><div style="font-weight:800;font-size:16px">' + titulo + '</div><button class="fin-bt" id="lf-x">✕</button></div>' +
     (!simples && tipo === 'pagar' ? '<div class="fin-ia-drop" id="lf-ia"><div>✨ <b>Preencher com IA</b>: arraste aqui o boleto, a nota ou o recibo (PDF ou foto) e a IA preenche o lançamento. Você confere antes de salvar.</div>' +
       '<label class="fin-bt pri" style="cursor:pointer;white-space:nowrap">Escolher arquivo<input type="file" id="lf-ia-arq" accept="application/pdf,image/png,image/jpeg,image/webp" style="display:none"></label></div><div id="lf-ia-msg"></div>' : '') +
@@ -333,6 +333,7 @@ async function formLanc(tipo, lanc, opcoes){
     dz.addEventListener('drop', function(e){ var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; lerIA(f); });
   }
   if($('lf-rec') && opcoes.recorrente){ $('lf-rec').checked = true; $('lf-rec-box').style.display = ''; $('lf-pill-parc').style.display = 'none'; }
+  if(opcoes.frequencia && $('lf-rec-freq') && [].some.call($('lf-rec-freq').options, function(o){ return o.value === opcoes.frequencia; })) $('lf-rec-freq').value = opcoes.frequencia;
   if($('lf-rec')) $('lf-rec').onchange = function(){
     var on = this.checked; $('lf-rec-box').style.display = on ? '' : 'none';
     // recorrente e parcelado não combinam: esconde o parcelamento
@@ -374,6 +375,7 @@ async function formLanc(tipo, lanc, opcoes){
       else if(modo === 'avancado') d.parcelamento = { modo: modo, lista: avancado };
       else if(modo) d.parcelamento = { modo: modo, parcelas: Math.round(n($('lf-parcelas').value)) };
       if(opcoes.entrada_id) d.entrada_id = opcoes.entrada_id;
+      if(opcoes.kmn_serie){ if(!(d.parcelamento && d.parcelamento.modo === 'recorrente')){ msg.innerHTML = '<div class="fin-erro">Deixe marcado "Conta recorrente" para confirmar a recorrência do Kamino.</div>'; return; } d.kmn_serie = opcoes.kmn_serie; }
     } else { d.id = L.id; if(L.valor_a_confirmar) d.confirmar_valor = true; }
     var bts = m.el.querySelectorAll('#lf-salvar,#lf-salvar-novo'); bts.forEach(function(b){ b.disabled = true; });
     try {

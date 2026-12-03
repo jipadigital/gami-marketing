@@ -74,7 +74,8 @@ T.hoje = async function(el){
       pagar_hoje: function(){ ir('pagar_lista', { lista_pagar: { situacao: ['pendente', 'atrasado'], origem: 'aqui', venc_ate: j.hoje } }); },
       confirmar_valor: function(){ ir('pagar_lista', { lista_pagar: { situacao: ['pendente', 'atrasado'], origem: 'aqui' } }); },
       receber_atrasado: function(){ ir('receber_lista', { lista_receber: { situacao: ['atrasado'], origem: 'aqui' } }); },
-      kamino: function(){ ir('pagar_lista', { lista_pagar: { situacao: ['pendente', 'atrasado'], origem: 'kamino' } }); }
+      kamino: function(){ ir('pagar_lista', { lista_pagar: { situacao: ['pendente', 'atrasado'], origem: 'kamino' } }); },
+      kamino_rec: function(){ ir('kmn_rec_pagar', { kmnRecpagar: { so: 'confirmar', busca: '', unidade: '', modalidade: '', pagina: 0 } }); }
     };
     el.querySelectorAll('.hj-it [data-i]').forEach(function(b){ b.onclick = function(){ var t = fazer[+b.getAttribute('data-i')]; (ATALHO[t.codigo] || function(){ ir(t.ir); })(); }; });
     el.querySelectorAll('tr[data-lid]').forEach(function(tr){ tr.onclick = function(){ if(V2.verLanc) V2.verLanc(Number(tr.getAttribute('data-lid')), recarregar); }; });

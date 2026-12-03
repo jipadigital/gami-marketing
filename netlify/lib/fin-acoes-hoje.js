@@ -34,7 +34,9 @@ module.exports = function(h){
         seguro(lerTodos('fin_alertas?status=eq.aberto&select=severidade', 5000), []),
         seguro(contar('fin_ctl_v_registros?status=eq.ativo&or=(conf_status.is.null,conf_status.neq.ok)&data=gte.' + d14 + '&data=lte.' + hoje + '&select=id'), 0),
         seguro(contar('fin_entradas?status=eq.pendente&select=id'), 0),
-        seguro(contar('fin_v_lanc?status=eq.pendente&da_plataforma=is.false&tipo=eq.pagar&select=id'), 0),
+        // (v16) recorrências do Kamino ainda sem decisão (confirmar como nossa ou descartar)
+        seguro(Promise.all([rest('fin_kmn_v_rec_pagar?futuras=gt.0&frequencia=neq.' + encodeURIComponent('única') + '&select=serie').then(r => r.data || []), rest('fin_kmn_rec_decisoes?select=serie').then(r => (r.data || []).map(d => d.serie))])
+          .then(([ss, ds]) => ss.filter(x => ds.indexOf(x.serie) < 0).length), 0),
       ]);
 
       // último extrato por conta (em paralelo)
@@ -69,7 +71,7 @@ module.exports = function(h){
       t('alertas', 'Alertas antifraude abertos', alertas.length, sev.critico || sev.alto ? 'urgente' : 'atencao', 'alertas', [sev.critico && sev.critico + ' crítico(s)', sev.alto && sev.alto + ' alto(s)', sev.medio && sev.medio + ' médio(s)', sev.baixo && sev.baixo + ' baixo(s)'].filter(Boolean).join(', '));
       t('controles', 'Controles sem confirmação', ctlReg, 'atencao', 'pl_motoboy_semanal', 'Últimos 14 dias: linhas de planilha (motoboys, bags, créditos...) sem a conferência de outra pessoa.');
       t('receber_atrasado', 'Cobranças atrasadas', rAtr.qtd, 'atencao', 'receber_lista', 'Lançadas aqui e não recebidas.', { valor: rAtr.valor });
-      if(kmnPagar) t('kamino', 'Contas a pagar do Kamino para assumir', kmnPagar, 'atencao', 'pagar_lista', 'Pendentes copiadas do Kamino. Assuma as que ainda valem (viram da plataforma) e cancele as que já foram pagas.', { filtro: 'kamino' });
+      if(kmnPagar) t('kamino_rec', 'Recorrências do Kamino para confirmar', kmnPagar, 'atencao', 'kmn_rec_pagar', 'Contas que se repetem (salários, aluguel, sistemas). Confirme as que continuam: viram recorrência nossa. As outras contas do Kamino não vêm: lance de novo aqui.');
 
       // fechamento do mês anterior: a tela mostra do dia 1 ao 15 e busca o checklist numa chamada própria (fech_ver), pra não estourar o tempo
       const fechamento = +hoje.slice(8, 10) <= 15 ? { mes: mesAnt, nome: MESES[+mesAnt.slice(5, 7) - 1] + '/' + mesAnt.slice(0, 4) } : null;

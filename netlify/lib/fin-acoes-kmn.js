@@ -54,7 +54,7 @@ module.exports = function(h){
     });
   }
 
-  const PERM = { kmn_resumo: 'leitor', kmn_listar: 'leitor', kmn_ver: 'leitor', kmn_mudancas: 'leitor', kmn_conferir: 'conferente', kmn_sync_status: 'leitor', kmn_recorrencias: 'leitor', kmn_painel: 'leitor' };
+  const PERM = { kmn_resumo: 'leitor', kmn_listar: 'leitor', kmn_ver: 'leitor', kmn_mudancas: 'leitor', kmn_conferir: 'conferente', kmn_sync_status: 'leitor', kmn_recorrencias: 'leitor', kmn_painel: 'leitor', kmn_rec_sugestao: 'conferente', kmn_rec_descartar: 'conferente' };
   const STATUS = ['pendente', 'mudou', 'aguardando_2a', 'ok', 'divergente', 'suspeito'];
   const tipoOk = v => (v === 'receber' ? 'receber' : 'pagar');
   const campoOk = v => (v === 'vencimento' ? 'vencimento' : 'data_pagamento');
@@ -165,12 +165,23 @@ module.exports = function(h){
       const f = [];
       const un = txt(b.unidade, 120); if(un) f.push('unidade=eq.' + encodeURIComponent(un));
       const q = textoBusca(b.busca); if(q) f.push('pessoa=ilike.*' + encodeURIComponent(q) + '*');
-      if(!receber && b.so === 'ativas') f.push('futuras=gt.0');
+      if(!receber && (b.so === 'ativas' || b.so === 'confirmar')) f.push('futuras=gt.0');
       if(!receber && b.so === 'varia') f.push('valor_varia=is.true');
       if(receber && b.so === 'atraso') f.push('atrasadas=gt.0');
       const view = receber ? 'fin_kmn_v_rec_receber' : 'fin_kmn_v_rec_pagar';
       const ordem = receber ? 'total_atrasado.desc.nullslast,pessoa.asc' : 'proximo_venc.asc.nullslast,pessoa.asc';
-      if(!receber) return pagina(view + '?select=*' + (f.length ? '&' + f.join('&') : '') + '&order=' + ordem, b.pagina, 200);
+      if(!receber){
+        // (v16) cada série ganha a decisão: confirmada (virou recorrência nossa) ou descartada (não recorre mais)
+        const [linhas, decs] = await Promise.all([
+          rest(view + '?select=*' + (f.length ? '&' + f.join('&') : '') + '&order=' + ordem, { headers: svc({ 'Range-Unit': 'items', Range: '0-4999' }) }).then(r => r.data || []),
+          rest('fin_kmn_rec_decisoes?select=serie,decisao,recorrencia_id,motivo,por,em').then(r => r.data || []).catch(() => []),
+        ]);
+        const D = {}; decs.forEach(d => { D[d.serie] = d; });
+        let todas = linhas.map(r => Object.assign({}, r, { decisao: D[r.serie] || null }));
+        if(b.so === 'confirmar') todas = todas.filter(r => !r.decisao && r.frequencia !== 'única');
+        const p = Math.min(Math.max(0, parseInt(b.pagina, 10) || 0), 1000), t = 200;
+        return { linhas: todas.slice(p * t, p * t + t), total: todas.length, pagina: p, tamanho: t, a_confirmar: linhas.filter(r => !D[r.serie] && r.frequencia !== 'única' && Number(r.futuras) > 0).length };
+      }
       // receber: traz tudo (são algumas centenas de empresas), junta a modalidade da Machine, filtra e pagina aqui
       const { data } = await rest(view + '?select=*' + (f.length ? '&' + f.join('&') : '') + '&order=' + ordem, { headers: svc({ 'Range-Unit': 'items', Range: '0-4999' }) });
       let todas = await comModalidade(data || []);
@@ -180,6 +191,27 @@ module.exports = function(h){
       todas.forEach(r => { const k = r.modalidade ? r.modalidade.cod : 'nao_achada'; contagem[k] = (contagem[k] || 0) + 1; });
       const p = Math.min(Math.max(0, parseInt(b.pagina, 10) || 0), 1000), t = 200;
       return { linhas: todas.slice(p * t, p * t + t), total: todas.length, pagina: p, tamanho: t, contagem };
+    },
+
+    // (v16) dados para CONFIRMAR uma recorrência do Kamino como recorrência nossa: pega a última parcela copiada
+    // pela ponte (chave KP:<id>), que já tem fornecedor, classificação e cidade da plataforma
+    async kmn_rec_sugestao(b){
+      const serie = txt(b.serie, 100); if(!serie) throw new ErroUsuario('Série inválida');
+      const [r] = (await rest('fin_kmn_v_rec_pagar?serie=eq.' + encodeURIComponent(serie) + '&select=*')).data || [];
+      if(!r) throw new ErroUsuario('Recorrência do Kamino não encontrada', 404);
+      const [d] = (await rest('fin_kmn_rec_decisoes?serie=eq.' + encodeURIComponent(serie) + '&select=decisao,recorrencia_id')).data || [];
+      if(d && d.decisao === 'confirmada') throw new ErroUsuario('Esta recorrência já foi confirmada (recorrência #' + d.recorrencia_id + ')');
+      const ult = (await rest('fin_kmn_lanc?tipo=eq.pagar&sumiu_em=is.null&dados->>serie=eq.' + encodeURIComponent(serie) + '&select=kamino_id,vencimento&order=vencimento.desc.nullslast&limit=1')).data || [];
+      let l = null;
+      if(ult[0]) l = ((await rest('fin_lancamentos?chave=eq.KP:' + ult[0].kamino_id + '&select=pessoa_id,pessoa,descricao,classificacao_id,unidade_id,centro_custo_id,conta_id,forma,rateio')).data || [])[0] || null;
+      const FREQ = { semanal: 'semanal', quinzenal: 'quinzenal', mensal: 'mensal', trimestral: 'trimestral' };
+      return { serie, kamino: r, sugestao: Object.assign({}, l || {}, { valor: Number(r.valor_tipico) || null, vencimento: r.proximo_venc || null, frequencia: FREQ[r.frequencia] || 'mensal' }) };
+    },
+    async kmn_rec_descartar(b, ctx){
+      const serie = txt(b.serie, 100), motivo = txt(b.motivo, 500);
+      if(!serie) throw new ErroUsuario('Série inválida');
+      if(motivo.length < 10) throw new ErroUsuario('Diga por que não recorre mais (mín. 10 letras)');
+      return rpc('fin_kmn_rec_decidir', { p_ator: ctx.pessoaId, p_serie: serie, p_decisao: 'descartada', p_recorrencia: null, p_motivo: motivo });
     },
 
     async kmn_sync_status(){
