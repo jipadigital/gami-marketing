@@ -75,6 +75,8 @@
   }
 
   function render() {
+    // a Machine é uma página que se redesenha: se o quadro foi tirado da tela, põe de volta
+    if (!host.isConnected) (document.body || document.documentElement).appendChild(host);
     caixa.textContent = '';
     var d = dados;
     if (!d) return;
