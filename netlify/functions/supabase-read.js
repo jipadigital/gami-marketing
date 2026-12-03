@@ -23,6 +23,8 @@ const TABELAS_LEITURA = [
   'mv_prospeccao_mapa','mv_empresas_raiox',
   // machine (dados de cliente/corrida)
   'machine_corridas','machine_empresas','machine_condutores','machine_sync_log',
+  // 03/12/2026: saldo de crédito de quem cadastrou e nunca pediu (roxo do mapa de prospecção)
+  'machine_empresas_saldo',
   // 30/11/2026: views/MVs derivadas das corridas que a chave publica ainda lia
   'machine_resumo_diario','mv_empresas_atividade','mv_motoboys_atividade',
   // PII / pessoal
@@ -64,7 +66,7 @@ const RPCS_LEITURA = [
 // diretoria, gerência, gestor e financeiro recebem os valores. Pros demais níveis o proxy
 // devolve os mesmos dados com os campos de dinheiro zerados (a tela deles já não mostra).
 const { podeVerValores, ocultarValores, chavesAgregadasDeDinheiro, zerarChaves } = require('../lib/valores');
-const TABELAS_COM_VALOR = ['machine_resumo_diario','mv_empresas_atividade','mv_motoboys_atividade','machine_corridas','machine_empresas','machine_condutores','mv_empresas_raiox','mv_prospeccao_mapa','crm_leads'];
+const TABELAS_COM_VALOR = ['machine_empresas_saldo','machine_resumo_diario','mv_empresas_atividade','mv_motoboys_atividade','machine_corridas','machine_empresas','machine_condutores','mv_empresas_raiox','mv_prospeccao_mapa','crm_leads'];
 const RPCS_COM_VALOR = [
   'acoes_gestor_semana','calendario_demanda_rede','clientes_onboarding','contar_corridas_por_cidade',
   'empresas_ativas_periodos','empresas_atividade_real','empresas_churn_inteligente','empresas_fantasmas',

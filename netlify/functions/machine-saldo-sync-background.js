@@ -1,19 +1,21 @@
 // netlify/functions/machine-saldo-sync-background.js
-// SALDO DE CRÉDITO das lojas cadastradas na Machine que NUNCA pediram (03/12/2026).
-// Pinta de ROXO no mapa de prospecção a loja que recarregou crédito mas nunca chamou.
+// SALDO DE CRÉDITO de quem cadastrou na Machine e NUNCA pediu (03/12/2026). 1x por dia.
+// Pinta de ROXO no mapa a loja que recarregou crédito mas nunca chamou.
 //
-// Lê prospeccao_machine_vinculo (loja da prospecção -> id do cadastro na Machine) e, pra cada
-// uma, consulta SÓ LEITURA na API oficial:
+// Duas listas, a mesma consulta (só LEITURA na API oficial, por id do cadastro):
 //   GET /api/v2/integracao/entregas/empresas/creditos/saldo?tipo_identificacao=I&identificacao=<id>
-// Grava saldo / saldo_em / erro na própria tabela (fechada, só service key).
-// Roda agendada (netlify.toml) ou por chamada interna (X-Gami-Interno). Ninguém de fora dispara.
+//  1) prospeccao_machine_vinculo: lojas da base de prospecção ligadas a um cadastro (mapa do CRM)
+//  2) machine_empresas_saldo: TODAS as empresas ATIVAS que nunca pediram (os pontos pretos do mapa
+//     do painel), tiradas da mesma RPC do mapa (clientes_onboarding). Quem começou a pedir sai.
+// As duas tabelas são fechadas (só service key). Roda agendada (netlify.toml) ou por chamada interna.
 'use strict';
 
 const { credenciais } = require('../lib/machine-api');
 const { ehChamadaInterna, SUPA_URL, chaveServico } = require('../lib/sessao');
+const { cidadesMonitoradas } = require('../lib/alertas-atraso');
 
 const BASE = 'https://api.taximachine.com.br/api/v2/integracao';
-const CONCORRENCIA = 4;
+const CONCORRENCIA = 6;
 
 async function supa(path, opts) {
   const k = chaveServico();
@@ -26,6 +28,15 @@ async function supa(path, opts) {
   const t = await r.text();
   if (!r.ok) throw new Error('banco ' + r.status + ': ' + t.slice(0, 160));
   return t ? JSON.parse(t) : null;
+}
+async function paginado(path, body) {
+  let out = [];
+  for (let o = 0; ; o += 1000) {
+    const lote = await supa(path + (path.includes('?') ? '&' : '?') + 'limit=1000&offset=' + o, body ? { method: 'POST', body: JSON.stringify(body) } : undefined);
+    out = out.concat(lote || []);
+    if (!lote || lote.length < 1000) break;
+  }
+  return out;
 }
 
 async function saldoDe(cidade, empresaId) {
@@ -54,39 +65,96 @@ async function saldoDe(cidade, empresaId) {
   }
 }
 
+// consulta uma lista de {cidade, id} com concorrência limitada e cache por empresa
+const _cache = new Map();
+async function consultarTodos(itens) {
+  let i = 0;
+  async function trabalhador() {
+    while (i < itens.length) {
+      const it = itens[i++];
+      const k = it.cidade + '|' + it.id;
+      if (!_cache.has(k)) _cache.set(k, await saldoDe(it.cidade, it.id));
+    }
+  }
+  await Promise.all(Array.from({ length: CONCORRENCIA }, trabalhador));
+}
+
+const nk = (s) => String(s || '').trim().toLowerCase();
+
 exports.handler = async (event) => {
   let agendado = false;
   try { agendado = !!JSON.parse((event && event.body) || '{}').next_run; } catch (e) { agendado = false; }
   if (!agendado && !ehChamadaInterna(event)) return { statusCode: 403, body: 'Acesso negado.' };
 
   const inicio = Date.now();
-  let rows = [];
-  for (let o = 0; ; o += 1000) {
-    const lote = await supa('prospeccao_machine_vinculo?select=loja_id,cidade_slug,empresa_id&order=loja_id.asc&limit=1000&offset=' + o);
-    rows = rows.concat(lote || []);
-    if (!lote || lote.length < 1000) break;
-  }
+  const inicioISO = new Date(inicio).toISOString();
+  const resumo = { vinculo: 0, empresas: 0, comSaldo: 0, erros: {} };
 
-  let ok = 0, comSaldo = 0, falhas = 0;
-  const erros = {};
-  let i = 0;
-  async function trabalhador() {
-    while (i < rows.length) {
-      const v = rows[i++];
-      const r = await saldoDe(v.cidade_slug, v.empresa_id);
-      const patch = r.erro != null
-        ? { erro: r.erro, saldo_em: new Date().toISOString() }
-        : { saldo: r.saldo, erro: null, saldo_em: new Date().toISOString() };
-      if (r.erro != null) { falhas++; const k = r.erro.slice(0, 40); erros[k] = (erros[k] || 0) + 1; }
-      else { ok++; if (r.saldo > 0) comSaldo++; }
-      try {
-        await supa('prospeccao_machine_vinculo?loja_id=eq.' + encodeURIComponent(v.loja_id), {
-          method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch),
-        });
-      } catch (e) { falhas++; }
+  // 2) empresas ATIVAS que nunca pediram, por cidade (nome da RPC -> id no cadastro)
+  const porCidade = {};
+  for (const cidade of cidadesMonitoradas()) {
+    try {
+      const nunca = (await paginado('rpc/clientes_onboarding', { p_cidade_slug: cidade, p_dias_max_cad: 36500 }))
+        .filter((o) => String(o.status_empresa || '').toUpperCase() === 'A');
+      if (!nunca.length) { porCidade[cidade] = []; continue; }
+      const cads = await paginado('machine_empresas?select=id,nome,status_empresa&cidade_slug=eq.' + encodeURIComponent(cidade));
+      const porNome = new Map();
+      for (const c of cads) {
+        const k = nk(c.nome);
+        if (!k) continue;
+        const ja = porNome.get(k);
+        if (!ja || (String(c.status_empresa) === 'A' && String(ja.status_empresa) !== 'A')) porNome.set(k, c);
+      }
+      const vistos = new Set();
+      porCidade[cidade] = [];
+      for (const o of nunca) {
+        const c = porNome.get(nk(o.nome));
+        if (!c || vistos.has(String(c.id))) continue;
+        vistos.add(String(c.id));
+        porCidade[cidade].push({ cidade, id: String(c.id), nome: o.nome });
+      }
+    } catch (e) {
+      resumo.erros['lista ' + cidade] = String(e.message || e).slice(0, 80);
     }
   }
-  await Promise.all(Array.from({ length: CONCORRENCIA }, trabalhador));
-  console.log('[machine-saldo-sync]', JSON.stringify({ total: rows.length, ok, comSaldo, falhas, erros, ms: Date.now() - inicio }));
+
+  // 1) vínculos da base de prospecção
+  const vinc = await paginado('prospeccao_machine_vinculo?select=loja_id,cidade_slug,empresa_id&order=loja_id.asc');
+
+  const todos = [].concat(...Object.values(porCidade), vinc.map((v) => ({ cidade: v.cidade_slug, id: String(v.empresa_id) })));
+  await consultarTodos(todos);
+
+  // grava vínculos
+  for (const v of vinc) {
+    const r = _cache.get(v.cidade_slug + '|' + v.empresa_id) || { erro: 'sem consulta' };
+    const patch = r.erro != null ? { erro: r.erro, saldo_em: inicioISO } : { saldo: r.saldo, erro: null, saldo_em: inicioISO };
+    try {
+      await supa('prospeccao_machine_vinculo?loja_id=eq.' + encodeURIComponent(v.loja_id), { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) });
+      resumo.vinculo++;
+    } catch (e) { resumo.erros.vinculo = String(e.message || e).slice(0, 80); }
+  }
+
+  // grava empresas (upsert por cidade) e tira quem saiu da lista (começou a pedir / desativou)
+  for (const cidade of Object.keys(porCidade)) {
+    const rows = porCidade[cidade].map((it) => {
+      const r = _cache.get(cidade + '|' + it.id) || { erro: 'sem consulta' };
+      if (r.erro == null && r.saldo > 0) resumo.comSaldo++;
+      else if (r.erro != null) { const k = r.erro.slice(0, 40); resumo.erros[k] = (resumo.erros[k] || 0) + 1; }
+      return { cidade_slug: cidade, empresa_id: it.id, nome: it.nome, saldo: r.erro == null ? r.saldo : null, erro: r.erro || null, saldo_em: inicioISO };
+    });
+    try {
+      for (let i = 0; i < rows.length; i += 500) {
+        await supa('machine_empresas_saldo?on_conflict=cidade_slug,empresa_id', {
+          method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows.slice(i, i + 500)),
+        });
+      }
+      await supa('machine_empresas_saldo?cidade_slug=eq.' + encodeURIComponent(cidade) + '&saldo_em=lt.' + encodeURIComponent(inicioISO), {
+        method: 'DELETE', headers: { Prefer: 'return=minimal' },
+      });
+      resumo.empresas += rows.length;
+    } catch (e) { resumo.erros['grava ' + cidade] = String(e.message || e).slice(0, 80); }
+  }
+
+  console.log('[machine-saldo-sync]', JSON.stringify(Object.assign(resumo, { consultas: _cache.size, ms: Date.now() - inicio })));
   return { statusCode: 200, body: 'ok' };
 };

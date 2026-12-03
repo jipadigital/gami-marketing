@@ -1,4 +1,5 @@
 <!-- v33.62 - SEGURANCA (30/11/2026, varredura no banco): 3 views/MVs derivadas das corridas estavam LEGIVEIS pela chave publica: mv_motoboys_atividade (nome + TELEFONE de 1.382 motoboys), mv_empresas_atividade (2.656 clientes + faturamento) e machine_resumo_diario (receita diaria por cidade). Roteadas pelo proxy (_SUPA_SENSIVEL + TABELAS_LEITURA, com regra de valores). De quebra: os 13 relatorios rel_* e Top da rede liam machine_corridas com a chave publica e voltavam VAZIOS desde o R2 (28/10); agora vao pelo proxy e voltam a ter dado. Lock: docs/seguranca-fechar-machine-derivados.sql -->
+<!-- v33.69 - PROSPECCAO EM CAMPO (mapa): 💜 ROXO = empresa que cadastrou, RECARREGOU credito na Machine e nunca pediu (saldo conferido 1x/dia pelo machine-saldo-sync-background, tabela fechada machine_empresas_saldo lida pelo proxy). Chip "💜 Tem credito" no filtro; popup mostra o saldo pra quem ve valores - 03/12/2026 -->
 <!-- v33.68 - PROSPECCAO EM CAMPO: loja que ja e CLIENTE (status ativa = pedindo, e empresa Machine ativa) nao aparece mais na lista/mapa/exportacao de prospeccao por padrao; pra ver, marcar o chip "Ativa". Pedido do dono - 03/12/2026 -->
 <!-- v33.67 - MURAL: recado agora aceita ate 2000 caracteres (era 500) e mostra os PARAGRAFOS (Enter quebra linha; o recado postado respeita as quebras). Ctrl+Enter segue postando - 03/12/2026 -->
 <!-- v33.66 - 1o ACESSO: campo de username vem preenchido com o username atual e sem autofill (iPhone colocava o e-mail e travava); erro explica que nao e o e-mail - 02/12/2026 -->
@@ -8472,7 +8473,9 @@ var _CAMPO_STATUS = {
   ativa:    { cor:'#16A34A', bg:'#E4F6EF', label:'Ativa',     dot:'🟢', desc:'já está pedindo (via Machine)' },
   perdida:  { cor:'#E24B4A', bg:'#FDECEC', label:'Perdida',   dot:'🔴', desc:'pedia e parou' },
   // só pra base da Machine: cadastrou na Machine e nunca fez pedido (fantasma)
-  fantasma: { cor:'#141414', bg:'#EEF0F2', label:'Nunca pediu', dot:'👻', desc:'cadastrou na Machine e nunca pediu' }
+  fantasma: { cor:'#141414', bg:'#EEF0F2', label:'Nunca pediu', dot:'👻', desc:'cadastrou na Machine e nunca pediu' },
+  // 03/12/2026: fantasma que RECARREGOU crédito e nunca pediu (saldo conferido 1x/dia na Machine)
+  credito:  { cor:'#7C3AED', bg:'#F3E8FF', label:'Tem crédito, nunca pediu', dot:'💜', desc:'recarregou crédito na Machine e nunca pediu' }
 };
 function _campoStMeta(s){ return _CAMPO_STATUS[s] || _CAMPO_STATUS.prospect; }
 function _campoEsc(s){ return (typeof tfEsc==='function') ? tfEsc(s==null?'':String(s)) : String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
@@ -8636,7 +8639,7 @@ function _campoMontarShell(){
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">'
     +   '<select id="campo-f-cidade" onchange="_campoSetCidade(this.value)" style="'+selCss+'">'+optCidades+'</select>'
     +   '<div id="campo-f-status-chips" style="display:flex;gap:5px;flex-wrap:wrap;align-items:center" title="Marque um ou vários status (ex: Perdida + Nunca pediu). Nenhum marcado = mostra todos.">'
-    +     [['prospect','⚪ Prospect'],['ativa','🟢 Ativa'],['perdida','🔴 Perdida'],['sem_sucesso','🟡 Sem sucesso'],['fantasma','👻 Nunca pediu'],['suspensa','🟤 Suspensa']].map(function(s){ return '<button type="button" data-st="'+s[0]+'" onclick="_campoStatusToggle(\''+s[0]+'\')" class="campo-stchip" style="font-size:11px;padding:6px 10px;border:1px solid var(--border);border-radius:16px;background:var(--card);color:var(--text2);cursor:pointer;font-family:inherit;white-space:nowrap">'+s[1]+'</button>'; }).join('')
+    +     [['prospect','⚪ Prospect'],['ativa','🟢 Ativa'],['perdida','🔴 Perdida'],['sem_sucesso','🟡 Sem sucesso'],['fantasma','👻 Nunca pediu'],['credito','💜 Tem crédito'],['suspensa','🟤 Suspensa']].map(function(s){ return '<button type="button" data-st="'+s[0]+'" onclick="_campoStatusToggle(\''+s[0]+'\')" class="campo-stchip" style="font-size:11px;padding:6px 10px;border:1px solid var(--border);border-radius:16px;background:var(--card);color:var(--text2);cursor:pointer;font-family:inherit;white-space:nowrap">'+s[1]+'</button>'; }).join('')
     +   '</div>'
     +   '<select id="campo-f-categoria" onchange="_campoAplicar()" title="Filtra os prospects por categoria" style="'+selCss+'"><option value="">Todas as categorias</option></select>'
     +   '<input id="campo-f-busca" oninput="_campoBusca(this.value)" placeholder="🔎 Buscar loja / bairro" style="'+selCss+';min-width:180px;flex:1">'
@@ -10213,6 +10216,13 @@ async function _campoCarregarMachine(slug){
       if(_campoCoordOk(c.lat,c.lng)){ f.lat=c.lat; f.lng=c.lng; }
       arr.push(f);
     });
+    // 💜 quem recarregou crédito e nunca pediu (tabela fechada, lida pelo proxy com sessão;
+    // "recarregou" é sim/não pra funcionar até pra quem não vê valores em R$)
+    try {
+      var _sal = await supaLer('machine_empresas_saldo', 'select=nome,saldo,recarregou&cidade_slug=eq.'+encodeURIComponent(slug)+'&recarregou=eq.true&limit=5000');
+      var _salPorNome = {}; (_sal||[]).forEach(function(x){ _salPorNome[nk(x.nome)] = x; });
+      arr.forEach(function(e){ if(e._status==='fantasma'){ var x=_salPorNome[nk(e.nome)]; if(x){ e._recarregou=true; e._saldo=Number(x.saldo)||0; } } });
+    } catch(e){ /* sem saldo: fica preto como antes */ }
     _CAMPO.machineCache[slug]=arr;
     return arr;
   } catch(e){ _CAMPO.machineCache[slug]=[]; return []; }
@@ -10245,6 +10255,7 @@ function _campoMachineFiltrada(){
   function _machineBate(e){ // empresa Machine casa com algum status marcado?
     return selSt.some(function(v){
       if(v==='fantasma') return e._status==='fantasma';
+      if(v==='credito')  return e._status==='fantasma' && !!e._recarregou;
       if(v==='ativa')    return e._status==='ativa';
       if(v==='perdida')  return e._status==='perdida';
       if(v==='suspensa') return String(e.status_empresa||'').toUpperCase()==='S' && e._status!=='fantasma';
@@ -10623,10 +10634,11 @@ function _campoDrawCidades(){
 
 // POPUP preguiçoso da empresa da Machine (só monta ao abrir → não pesa com milhares de marcadores)
 function _campoEmpPopupHTML(e){
-  var m=_campoStMeta(e._status||'ativa');
+  var m=_campoStMeta(e._recarregou ? 'credito' : (e._status||'ativa'));
   var ehF=e._status==='fantasma';
   var susp=String(e.status_empresa||'').toUpperCase()==='S' && !ehF;
-  var stTxt=(e._status==='ativa'?'🟢 Pedindo':(ehF?'👻 Cadastrou e nunca pediu':'🔴 Parou de pedir'))+(susp?' · <span style="color:#7B3F00;font-weight:700">🟤 SUSPENSA</span>':'');
+  var _salTxt=(e._saldo>0 && !(typeof _campoOcultaValores==='function' && _campoOcultaValores())) ? (' · R$ '+e._saldo.toFixed(2).replace('.',',')) : '';
+  var stTxt=(e._status==='ativa'?'🟢 Pedindo':(ehF?(e._recarregou?('💜 Recarregou crédito e nunca pediu'+_salTxt):'👻 Cadastrou e nunca pediu'):'🔴 Parou de pedir'))+(susp?' · <span style="color:#7B3F00;font-weight:700">🟤 SUSPENSA</span>':'');
   return '<div style="font-family:sans-serif;font-size:12px;min-width:240px;max-width:290px">'
     +'<div style="font-weight:700;color:#0B2542;font-size:13px">'+m.dot+' '+_campoEsc(e.nome)+'</div>'
     +'<div style="margin:2px 0 6px;color:'+m.cor+';font-weight:700">'+stTxt+'</div>'
@@ -10723,13 +10735,14 @@ function _campoDrawPontos(lojas, comGeo, empAll){
   var _occ = {}; // ocupação por coordenada (desempilha marcadores no mesmo ponto)
   var _frente = []; // 🟢 ativas e 🔴 pararam vão por cima da massa de prospects/fantasmas
   emp.forEach(function(e){
-    var m=_campoStMeta(e._status||'ativa');
+    var m=_campoStMeta(e._recarregou ? 'credito' : (e._status||'ativa'));
     var ehF=e._status==='fantasma';
+    var ehR=ehF && !!e._recarregou; // 💜 recarregou e nunca pediu: destaque
     var susp=String(e.status_empresa||'').toUpperCase()==='S' && !ehF; // suspensa (devendo) só pra quem PEDIU; fantasma (nunca ativou) não "deve", não marca
-    var q=parseInt(e.qtd_pedidos)||0; var rad=ehF?5:(6+Math.min(10, Math.round(Math.sqrt(q)/3)));
+    var q=parseInt(e.qtd_pedidos)||0; var rad=ehR?7:(ehF?5:(6+Math.min(10, Math.round(Math.sqrt(q)/3))));
     if(susp) rad=Math.max(rad,7);
-    var op=ehF?0.75:0.95; // fantasma um pouco mais suave; pedindo/parou opaco pra sobressair
-    var bCor=susp?'#7B3F00':'#fff', bW=susp?3:(ehF?0:1.5); // fantasma = bolinha sem borda; pedindo/parou com borda branca
+    var op=(ehF&&!ehR)?0.75:0.95; // fantasma um pouco mais suave; pedindo/parou/roxo opaco pra sobressair
+    var bCor=susp?'#7B3F00':'#fff', bW=susp?3:((ehF&&!ehR)?0:1.5); // fantasma = bolinha sem borda; pedindo/parou com borda branca
     var _c=_campoDesempilhar(parseFloat(e.lat),parseFloat(e.lng),_occ); // desempilha mesmo ponto
     var mk=L.circleMarker(_c, { radius:rad, color:bCor, weight:bW, fillColor:m.cor, fillOpacity:op });
     mk.on('mouseover', function(){ mk.setStyle({ weight:susp?4:2, fillOpacity:0.95 }); mk.bringToFront(); });
@@ -10738,7 +10751,7 @@ function _campoDrawPontos(lojas, comGeo, empAll){
     mk.bindPopup(function(){ return _campoEmpPopupHTML(e); }, { maxWidth:300 }); // popup preguiçoso (não monta a ficha de todos)
     _CAMPO.empMarkers[_campoEmpKey(e)] = mk;
     if(_campoEmpLayer) _campoEmpLayer.addLayer(mk);
-    if(!ehF && (e._status==='ativa' || e._status==='perdida')) _frente.push(mk); // pedindo/parou pra frente
+    if(ehR || (!ehF && (e._status==='ativa' || e._status==='perdida'))) _frente.push(mk); // pedindo/parou/roxo pra frente
   });
   _CAMPO._emojiPool = []; // prospects com emoji de categoria → o overlay desenha só os VISÍVEIS (viewport), leve
   comGeo.forEach(function(l){

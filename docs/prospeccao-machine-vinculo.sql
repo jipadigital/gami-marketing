@@ -15,3 +15,19 @@ create table if not exists public.prospeccao_machine_vinculo (
 create index if not exists prospeccao_machine_vinculo_cidade on public.prospeccao_machine_vinculo (cidade_slug);
 alter table public.prospeccao_machine_vinculo enable row level security;
 revoke all on public.prospeccao_machine_vinculo from anon, authenticated;
+
+-- Saldo de TODAS as empresas cadastradas e ativas que nunca pediram (pontos pretos do mapa do painel).
+-- "recarregou" é sim/não de propósito: o proxy do painel zera campos com "saldo"/"credito" no nome
+-- pra quem não pode ver valores, e o roxo precisa funcionar pra todo mundo.
+create table if not exists public.machine_empresas_saldo (
+  cidade_slug text not null,
+  empresa_id  text not null,
+  nome        text,
+  saldo       numeric,
+  recarregou  boolean generated always as (coalesce(saldo, 0) > 0) stored,
+  saldo_em    timestamptz,
+  erro        text,
+  primary key (cidade_slug, empresa_id)
+);
+alter table public.machine_empresas_saldo enable row level security;
+revoke all on public.machine_empresas_saldo from anon, authenticated;
