@@ -1,4 +1,5 @@
 <!-- v33.62 - SEGURANCA (30/11/2026, varredura no banco): 3 views/MVs derivadas das corridas estavam LEGIVEIS pela chave publica: mv_motoboys_atividade (nome + TELEFONE de 1.382 motoboys), mv_empresas_atividade (2.656 clientes + faturamento) e machine_resumo_diario (receita diaria por cidade). Roteadas pelo proxy (_SUPA_SENSIVEL + TABELAS_LEITURA, com regra de valores). De quebra: os 13 relatorios rel_* e Top da rede liam machine_corridas com a chave publica e voltavam VAZIOS desde o R2 (28/10); agora vao pelo proxy e voltam a ter dado. Lock: docs/seguranca-fechar-machine-derivados.sql -->
+<!-- v33.67 - MURAL: recado agora aceita ate 2000 caracteres (era 500) e mostra os PARAGRAFOS (Enter quebra linha; o recado postado respeita as quebras). Ctrl+Enter segue postando - 03/12/2026 -->
 <!-- v33.66 - 1o ACESSO: campo de username vem preenchido com o username atual e sem autofill (iPhone colocava o e-mail e travava); erro explica que nao e o e-mail - 02/12/2026 -->
 <!-- v33.65 - LOGIN DO DIA: aba aberta de um dia pro outro nao ganhava o login do dia novo; agora reconfere ao voltar pra aba e a cada 15 min (trava 1x/dia evita dobro) - 02/12/2026 -->
 <!-- v33.64 - PONTOS DE TAREFA: 1 ponto por TAREFA de verdade. A trava antiga (pontuada) ficava so no navegador: em outro aparelho ou depois de recarregar as tarefas do servidor, desmarcar e marcar de novo pagava de novo. Agora o ponto leva referencia_id=tarefa_<id> e o servidor e conferido (supaLer) antes de pagar; prazo tambem olha data_limite - 02/12/2026 -->
@@ -53935,12 +53936,12 @@ function _muralInserirEmoji(emoji){
   if(!ta) return;
   var s = (ta.selectionStart != null) ? ta.selectionStart : ta.value.length;
   var en = (ta.selectionEnd != null) ? ta.selectionEnd : ta.value.length;
-  var novo = (ta.value.slice(0,s) + emoji + ta.value.slice(en)).slice(0,500);
+  var novo = (ta.value.slice(0,s) + emoji + ta.value.slice(en)).slice(0,2000);
   ta.value = novo;
-  var pos = Math.min(s + emoji.length, 500);
+  var pos = Math.min(s + emoji.length, 2000);
   ta.focus(); try { ta.setSelectionRange(pos, pos); } catch(e){}
   try { if(typeof _muralOnInput === 'function') _muralOnInput({ target: ta }); } catch(e){}
-  var c = document.getElementById('mural-counter'); if(c) c.textContent = ta.value.length + ' / 500';
+  var c = document.getElementById('mural-counter'); if(c) c.textContent = ta.value.length + ' / 2000';
 }
 
 function salvarRecadoInline(){
@@ -53950,7 +53951,7 @@ function salvarRecadoInline(){
   // v32.13: dá pra postar só com foto/GIF/áudio (sem texto).
   if(!texto && !_muralImagemPendente && !_muralGifPendente && !_muralAudioPendente){ toast('Escreva algo ou anexe foto, GIF ou áudio', 'warn'); return; }
   if(_muralMediaRec && _muralMediaRec.state==='recording'){ toast('Pare a gravação antes de postar', 'warn'); return; }
-  if(texto.length > 500) texto = texto.slice(0, 500);
+  if(texto.length > 2000) texto = texto.slice(0, 2000);
   var u = (typeof getUsuarioLogado === 'function') ? getUsuarioLogado() : null;
   var autor = u ? u.nome : 'Anônimo';
   var autorId = u ? u.id : null;
@@ -53978,7 +53979,7 @@ function salvarRecadoInline(){
   _muralImagemPendente=''; _muralGifPendente=''; _muralRenderAnexoPreview();
   _muralAudioPendente=''; _muralRenderAudioPreview();
   var counter = document.getElementById('mural-counter');
-  if(counter) counter.textContent = '0 / 500';
+  if(counter) counter.textContent = '0 / 2000';
   _muralFecharMencao();
   renderRecados();
   toast('Recado publicado no mural!', 'success');
@@ -53998,7 +53999,7 @@ var _muralMencaoEstado = {ativa:false, inicioAt:-1, query:''};
 function _muralOnInput(ev){
   var input = ev.target;
   var counter = document.getElementById('mural-counter');
-  if(counter) counter.textContent = input.value.length + ' / 500';
+  if(counter) counter.textContent = input.value.length + ' / 2000';
 
   // Detecta se cursor esta logo apos um "@" sem espaco depois
   var pos = input.selectionStart;
@@ -54058,7 +54059,7 @@ function _muralSelecionarMencao(primeiroNome){
   _muralFecharMencao();
   // Atualiza counter
   var counter = document.getElementById('mural-counter');
-  if(counter) counter.textContent = input.value.length + ' / 500';
+  if(counter) counter.textContent = input.value.length + ' / 2000';
 }
 
 function _muralFecharMencao(){
@@ -54472,7 +54473,7 @@ function renderRecados(){
       + _muralAvatar(meuNome, minhaFoto, 36)
       + '<div style="flex:1;min-width:0">'
         + '<div style="font-size:11px;font-weight:600;color:#854F0B;margin-bottom:6px">📝 '+meuNome+' · Deixar um recado para o time</div>'
-        + '<textarea id="mural-input" maxlength="500" placeholder="Parabéns, agradecimento, ideia... use @ pra mencionar alguém" '
+        + '<textarea id="mural-input" maxlength="2000" placeholder="Parabéns, agradecimento, ideia... use @ pra mencionar alguém" '
           + 'oninput="_muralOnInput(event)" '
           + 'onkeydown="if(event.key===\'Escape\'){_muralFecharMencao();}else if(event.key===\'Enter\' && event.ctrlKey){event.preventDefault();salvarRecadoInline();}" '
           + 'style="width:100%;min-height:60px;padding:8px 10px;border:1px solid var(--border);border-radius:7px;font-size:12px;font-family:inherit;resize:vertical;background:white;box-sizing:border-box"></textarea>'
@@ -54482,7 +54483,7 @@ function renderRecados(){
         + '<div id="mural-audio-ui" style="display:none;align-items:center;gap:8px;margin-top:8px;background:#FDECEC;border:1px solid #F5B5B5;border-radius:10px;padding:7px 10px"></div>'
         + '<div id="mural-audio-preview" style="display:none"></div>'
         + '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;gap:8px;flex-wrap:wrap">'
-          + '<span id="mural-counter" style="font-size:10px;color:var(--text3)">0 / 500</span>'
+          + '<span id="mural-counter" style="font-size:10px;color:var(--text3)">0 / 2000</span>'
           + '<div style="display:flex;gap:6px;align-items:center">'
             + '<button type="button" onclick="_muralToggleEmoji()" title="Inserir emoji" style="padding:6px 9px;border:1px solid var(--border);border-radius:7px;background:white;font-size:14px;cursor:pointer;line-height:1">😊</button>'
             + '<button type="button" onclick="_muralEscolherFoto()" title="Anexar foto" style="padding:6px 9px;border:1px solid var(--border);border-radius:7px;background:white;font-size:14px;cursor:pointer;line-height:1">📷</button>'
@@ -54524,7 +54525,7 @@ function renderRecados(){
             + '<div style="font-size:11px;color:#854F0B;font-weight:600">'+tfEsc(r.autor||'Anônimo')+' <span style="color:var(--text3);font-weight:400">· '+quando+'</span></div>'
             + (podeRemover ? '<button onclick="removerRecado(\''+r.id+'\')" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:14px;padding:0;line-height:1" title="Remover recado">×</button>' : '')
           + '</div>'
-          + (textoFmt ? '<div style="font-size:12px;color:var(--text);line-height:1.5">'+textoFmt+'</div>' : '')
+          + (textoFmt ? '<div style="font-size:12px;color:var(--text);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere">'+textoFmt+'</div>' : '')
           /* anti-XSS: imagem/áudio escapados pra atributo; GIF só http/https */
           + (r.imagem ? '<div style="margin-top:8px"><img src="'+tfEsc(r.imagem)+'" style="max-width:100%;max-height:280px;border-radius:8px;border:1px solid var(--border);display:block" alt="foto"></div>' : '')
           + (tfUrlHttp(r.gif) ? '<div style="margin-top:8px"><img src="'+tfUrlHttp(r.gif)+'" style="max-width:100%;max-height:280px;border-radius:8px;display:block" alt="gif"></div>' : '')
