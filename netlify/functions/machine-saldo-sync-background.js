@@ -5,8 +5,11 @@
 // Duas listas, a mesma consulta (só LEITURA na API oficial, por id do cadastro):
 //   GET /api/v2/integracao/entregas/empresas/creditos/saldo?tipo_identificacao=I&identificacao=<id>
 //  1) prospeccao_machine_vinculo: lojas da base de prospecção ligadas a um cadastro (mapa do CRM)
-//  2) machine_empresas_saldo: TODAS as empresas ATIVAS que nunca pediram (os pontos pretos do mapa
-//     do painel), tiradas da mesma RPC do mapa (clientes_onboarding). Quem começou a pedir sai.
+//  2) machine_empresas_saldo: empresas ATIVAS com crédito que pode estar PARADO (pedido do dono,
+//     03/12/2026: "parado mesmo" = sem usar há mais de 30 dias):
+//       - cadastrou há mais de 30 dias e nunca pediu (RPC clientes_onboarding, pontos pretos);
+//       - pediu, mas o último pedido foi há mais de 30 dias (RPC mapa_empresas_cidade, pontos vermelhos).
+//     Quem voltou a pedir ou é recente sai da lista. Roxo = saldo >= R$ 20 (coluna gerada).
 // As duas tabelas são fechadas (só service key). Roda agendada (netlify.toml) ou por chamada interna.
 'use strict';
 
@@ -15,7 +18,8 @@ const { ehChamadaInterna, SUPA_URL, chaveServico } = require('../lib/sessao');
 const { cidadesMonitoradas } = require('../lib/alertas-atraso');
 
 const BASE = 'https://api.taximachine.com.br/api/v2/integracao';
-const CONCORRENCIA = 6;
+const CONCORRENCIA = 10;
+const DIAS_PARADO = 30;
 
 async function supa(path, opts) {
   const k = chaveServico();
@@ -92,12 +96,16 @@ exports.handler = async (event) => {
 
   // 2) empresas ATIVAS que nunca pediram, por cidade (nome da RPC -> id no cadastro)
   const porCidade = {};
+  const cadastroPorId = new Map();
   for (const cidade of cidadesMonitoradas()) {
     try {
+      const limite = inicio - DIAS_PARADO * 86400000;
       const nunca = (await paginado('rpc/clientes_onboarding', { p_cidade_slug: cidade, p_dias_max_cad: 36500 }))
-        .filter((o) => String(o.status_empresa || '').toUpperCase() === 'A');
-      if (!nunca.length) { porCidade[cidade] = []; continue; }
-      const cads = await paginado('machine_empresas?select=id,nome,status_empresa&cidade_slug=eq.' + encodeURIComponent(cidade));
+        .filter((o) => String(o.status_empresa || '').toUpperCase() === 'A' && Number(o.dias_cadastrado) > DIAS_PARADO);
+      const pararam = (await paginado('rpc/mapa_empresas_cidade', { p_cidade_slug: cidade, p_dias: 365 }))
+        .filter((o) => Number(o.qtd_finalizadas) > 0 && o.ultimo && Date.parse(o.ultimo) < limite);
+      const cads = await paginado('machine_empresas?select=id,nome,status_empresa,cadastro:raw->>data_hora_cadastro&cidade_slug=eq.' + encodeURIComponent(cidade));
+      for (const c of cads) cadastroPorId.set(cidade + '|' + c.id, c.cadastro || null);
       const porNome = new Map();
       for (const c of cads) {
         const k = nk(c.nome);
@@ -107,12 +115,14 @@ exports.handler = async (event) => {
       }
       const vistos = new Set();
       porCidade[cidade] = [];
-      for (const o of nunca) {
+      const juntar = (o, ultimo) => {
         const c = porNome.get(nk(o.nome));
-        if (!c || vistos.has(String(c.id))) continue;
+        if (!c || String(c.status_empresa) !== 'A' || vistos.has(String(c.id))) return;
         vistos.add(String(c.id));
-        porCidade[cidade].push({ cidade, id: String(c.id), nome: o.nome });
-      }
+        porCidade[cidade].push({ cidade, id: String(c.id), nome: o.nome, ultimo: ultimo || null, cadastro: c.cadastro || o.data_cadastro || null });
+      };
+      nunca.forEach((o) => juntar(o, null));
+      pararam.forEach((o) => juntar(o, o.ultimo));
     } catch (e) {
       resumo.erros['lista ' + cidade] = String(e.message || e).slice(0, 80);
     }
@@ -127,7 +137,8 @@ exports.handler = async (event) => {
   // grava vínculos
   for (const v of vinc) {
     const r = _cache.get(v.cidade_slug + '|' + v.empresa_id) || { erro: 'sem consulta' };
-    const patch = r.erro != null ? { erro: r.erro, saldo_em: inicioISO } : { saldo: r.saldo, erro: null, saldo_em: inicioISO };
+    const cad = cadastroPorId.get(v.cidade_slug + '|' + v.empresa_id) || null;
+    const patch = Object.assign(r.erro != null ? { erro: r.erro, saldo_em: inicioISO } : { saldo: r.saldo, erro: null, saldo_em: inicioISO }, cad ? { cadastro_em: cad } : {});
     try {
       await supa('prospeccao_machine_vinculo?loja_id=eq.' + encodeURIComponent(v.loja_id), { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(patch) });
       resumo.vinculo++;
@@ -138,9 +149,9 @@ exports.handler = async (event) => {
   for (const cidade of Object.keys(porCidade)) {
     const rows = porCidade[cidade].map((it) => {
       const r = _cache.get(cidade + '|' + it.id) || { erro: 'sem consulta' };
-      if (r.erro == null && r.saldo > 0) resumo.comSaldo++;
+      if (r.erro == null && r.saldo >= 20) resumo.comSaldo++;
       else if (r.erro != null) { const k = r.erro.slice(0, 40); resumo.erros[k] = (resumo.erros[k] || 0) + 1; }
-      return { cidade_slug: cidade, empresa_id: it.id, nome: it.nome, saldo: r.erro == null ? r.saldo : null, erro: r.erro || null, saldo_em: inicioISO };
+      return { cidade_slug: cidade, empresa_id: it.id, nome: it.nome, saldo: r.erro == null ? r.saldo : null, erro: r.erro || null, saldo_em: inicioISO, ultimo_pedido: it.ultimo, cadastro_em: it.cadastro };
     });
     try {
       for (let i = 0; i < rows.length; i += 500) {

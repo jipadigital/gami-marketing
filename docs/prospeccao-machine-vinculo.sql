@@ -31,3 +31,11 @@ create table if not exists public.machine_empresas_saldo (
 );
 alter table public.machine_empresas_saldo enable row level security;
 revoke all on public.machine_empresas_saldo from anon, authenticated;
+
+-- 03/12/2026 (pedido do dono): roxo só com saldo >= R$ 20 e crédito PARADO de verdade
+-- (cadastrou há mais de 30 dias e nunca pediu, ou parou de pedir há mais de 30 dias).
+alter table public.machine_empresas_saldo drop column if exists recarregou;
+alter table public.machine_empresas_saldo add column if not exists ultimo_pedido timestamptz;
+alter table public.machine_empresas_saldo add column if not exists cadastro_em timestamptz;
+alter table public.machine_empresas_saldo add column recarregou boolean generated always as (coalesce(saldo, 0) >= 20) stored;
+alter table public.prospeccao_machine_vinculo add column if not exists cadastro_em timestamptz;
