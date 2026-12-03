@@ -77,7 +77,14 @@ async function consultarTodos(itens) {
     while (i < itens.length) {
       const it = itens[i++];
       const k = it.cidade + '|' + it.id;
-      if (!_cache.has(k)) _cache.set(k, await saldoDe(it.cidade, it.id));
+      if (_cache.has(k)) continue;
+      let r = await saldoDe(it.cidade, it.id);
+      // limite de requisições da Machine (429): espera e tenta de novo, até 2 vezes
+      for (let t = 1; t <= 2 && r.erro && /HTTP 429/.test(r.erro); t++) {
+        await new Promise((ok) => setTimeout(ok, 3000 * t));
+        r = await saldoDe(it.cidade, it.id);
+      }
+      _cache.set(k, r);
     }
   }
   await Promise.all(Array.from({ length: CONCORRENCIA }, trabalhador));
