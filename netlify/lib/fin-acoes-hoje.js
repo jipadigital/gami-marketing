@@ -26,7 +26,9 @@ module.exports = function(h){
 
       const [abertas, contas, extPend, saidas, alertas, ctlReg, entradas, kmnPagar] = await Promise.all([
         seguro(lerTodos('fin_v_lanc?status=eq.pendente&da_plataforma=is.true&vencimento=lte.' + sem7 + '&select=' + campos + '&order=vencimento.asc,id.asc', 5000), []),
-        seguro(rest('fin_contas?ativo=is.true&select=id,nome&order=nome.asc').then(r => r.data || []), []),
+        // contas que recebem extrato: ativas, que não são o "banco" Kamino (nunca tem extrato) nem de cidade desativada
+        seguro(Promise.all([rest('fin_contas?ativo=is.true&select=id,nome,banco,unidade_id&order=nome.asc').then(r => r.data || []), rest('fin_unidades?ativo=is.false&select=id').then(r => (r.data || []).map(u => u.id))])
+          .then(([cs, inativas]) => cs.filter(c => !/kamino/i.test(c.banco || '') && inativas.indexOf(c.unidade_id) < 0)), []),
         seguro(contar('fin_v_extrato?data=gte.' + d60 + '&status=in.(pendente,aguardando_2a,suspeito,divergente)&select=id'), 0),
         seguro(lerTodos('fin_extrato?data=gte.' + d30 + '&valor=lt.0&select=id,valor&order=id.asc', 20000), []),
         seguro(lerTodos('fin_alertas?status=eq.aberto&select=severidade', 5000), []),
