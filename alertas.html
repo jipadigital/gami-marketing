@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Alertas de atraso , Gâmi</title>
+<style>
+  :root { --navy:#0B2542; --green:#16A34A; --amber:#F59E0B; --red:#DC2626; --bg:#F1F5F9; --card:#fff; --b:#E2E8F0; --t:#1E293B; --t2:#64748B; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--t); }
+  header { background:var(--navy); color:#fff; padding:16px 20px; }
+  header h1 { margin:0; font-size:17px; }
+  header p { margin:4px 0 0; font-size:12px; color:#93A4BD; }
+  main { max-width:820px; margin:0 auto; padding:16px; }
+  .card { background:var(--card); border:1px solid var(--b); border-radius:14px; padding:16px; margin-bottom:14px; }
+  .card h2 { margin:0 0 10px; font-size:15px; }
+  .muted { font-size:12px; color:var(--t2); }
+  .al { border:1px solid #FECACA; background:#FEF2F2; border-radius:12px; padding:12px 14px; margin-bottom:10px; display:flex; gap:12px; align-items:center; justify-content:space-between; }
+  .al.visto { border-color:var(--b); background:#F8FAFC; }
+  .al .t { font-size:14px; font-weight:800; color:#991B1B; }
+  .al.visto .t { color:var(--t2); }
+  .al .s { font-size:12px; color:var(--t2); margin-top:3px; }
+  .btn { border:0; border-radius:10px; padding:10px 16px; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; }
+  .btn-green { background:var(--green); color:#fff; }
+  .btn-ghost { background:#fff; border:1px solid var(--b); color:var(--t2); }
+  .btn:disabled { opacity:.5; cursor:not-allowed; }
+  .ok { color:var(--green); font-weight:700; }
+  .err { color:var(--red); font-weight:700; }
+  .vazio { text-align:center; padding:26px 10px; color:var(--green); font-weight:700; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td { padding:8px 4px; border-bottom:1px solid var(--b); }
+  input[type=number] { width:80px; padding:8px; border:1px solid var(--b); border-radius:8px; font-size:14px; font-family:inherit; }
+  .gate { text-align:center; padding:60px 20px; color:var(--red); font-weight:700; }
+  .aviso { background:#FEF3C7; color:#92400E; border-radius:10px; padding:10px 12px; font-size:13px; margin-bottom:12px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  ol { margin:6px 0 0; padding-left:20px; font-size:13px; line-height:1.7; }
+  code { background:#F1F5F9; padding:1px 6px; border-radius:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>⏱️ Alertas de atraso de entregas</h1>
+  <p>Corridas paradas no mesmo status além do limite. Atualiza sozinho a cada 30 segundos.</p>
+</header>
+<main id="app"><div class="muted" style="padding:20px">Carregando…</div></main>
+
+<script>
+(function(){
+  var FN = '/.netlify/functions/alertas-atraso';
+  var app = document.getElementById('app');
+  var u = null, token = '';
+  try { u = JSON.parse(localStorage.getItem('gami_usuario_logado') || 'null'); } catch(e){}
+  try { token = localStorage.getItem('gami_sessao_token') || ''; } catch(e){}
+  function H(){ return { 'Content-Type':'application/json', 'X-Gami-User':(u&&u.id)||'', 'X-Gami-Token':token }; }
+  function el(tag, attrs, kids){
+    var e = document.createElement(tag);
+    if(attrs) for(var k in attrs){ if(k==='text') e.textContent = attrs[k]; else if(k==='cls') e.className = attrs[k]; else e.setAttribute(k, attrs[k]); }
+    (kids||[]).forEach(function(c){ if(c) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function chamar(corpo){
+    return fetch(FN, { method:'POST', headers:H(), body:JSON.stringify(corpo) }).then(function(r){
+      return r.json().catch(function(){ return { ok:false, erro:'Resposta inválida' }; }).then(function(j){ j._status = r.status; return j; });
+    });
+  }
+  if(!u || !u.id || !token){
+    app.innerHTML = '';
+    app.appendChild(el('div', { cls:'gate', text:'Entre no painel Gâmi primeiro e depois abra esta página de novo.' }));
+    return;
+  }
+
+  var dados = null, editando = false;
+  var areaLista = el('div'), areaConfig = el('div'), areaExt = el('div'), areaAviso = el('div');
+
+  function renderLista(){
+    areaLista.innerHTML = '';
+    var card = el('div', { cls:'card' });
+    var n = dados.alertas.length;
+    card.appendChild(el('h2', { text: n ? ('🔴 ' + n + (n === 1 ? ' corrida atrasada' : ' corridas atrasadas')) : 'Atrasos agora' }));
+    if(!n) card.appendChild(el('div', { cls:'vazio', text:'✅ Nenhuma corrida atrasada' + (dados.monitorando != null ? ' (' + dados.monitorando + ' em andamento sendo acompanhadas)' : '') }));
+    dados.alertas.forEach(function(a){
+      var visto = !!a.visto_nome;
+      var info = el('div', null, [
+        el('div', { cls:'t', text: a.cidade_nome + ' · Corrida ' + a.corrida_id + ' · ' + a.status_rotulo + ' há ' + a.minutos + ' min' }),
+        el('div', { cls:'s', text: 'Limite ' + (a.limite || '?') + ' min' + (a.condutor ? ' · Motoboy: ' + a.condutor : '') + (a.cliente ? ' · Cliente: ' + a.cliente : '') + (visto ? ' · Visto por ' + a.visto_nome : '') })
+      ]);
+      var btn = visto ? null : el('button', { cls:'btn btn-ghost', text:'Visto' });
+      if(btn) btn.onclick = function(){ btn.disabled = true; chamar({ acao:'visto', cidade:a.cidade, corrida_id:a.corrida_id }).then(carregar); };
+      card.appendChild(el('div', { cls:'al' + (visto ? ' visto' : '') }, [info, btn]));
+    });
+    card.appendChild(el('div', { cls:'muted', text:'Cidades: ' + dados.eu.cidades.join(', ') + '. Atualizado às ' + new Date(dados.agora).toLocaleTimeString('pt-BR') + '.' }));
+    areaLista.appendChild(card);
+  }
+
+  function renderAviso(){
+    areaAviso.innerHTML = '';
+    var m = dados.monitor;
+    if(!m) areaAviso.appendChild(el('div', { cls:'aviso', text:'O monitor ainda não rodou nenhuma vez. Os alertas começam a aparecer em até 2 minutos depois de ligado.' }));
+    else if(m.atrasado) areaAviso.appendChild(el('div', { cls:'aviso', text:'⚠️ O monitor não roda desde ' + new Date(m.rodou_em).toLocaleTimeString('pt-BR') + '. Os alertas podem estar desatualizados.' }));
+    if(m && m.cidades_com_erro && m.cidades_com_erro.length) areaAviso.appendChild(el('div', { cls:'aviso', text:'⚠️ A Machine não respondeu na última rodada para: ' + m.cidades_com_erro.join(', ') + '.' }));
+  }
+
+  function renderConfig(){
+    if(editando) return;
+    areaConfig.innerHTML = '';
+    var card = el('div', { cls:'card' });
+    card.appendChild(el('h2', { text:'Limite por status' }));
+    card.appendChild(el('div', { cls:'muted', text: dados.eu.configura ? 'Minutos que a corrida pode ficar parada em cada status antes de alertar.' : 'Só diretoria e gerência mudam os limites.' }));
+    var tb = el('table'), inputs = {};
+    dados.config.forEach(function(c){
+      var inp = el('input', { type:'number', min:'1', max:'240', value:String(c.minutos) });
+      var chk = el('input', { type:'checkbox' }); chk.checked = c.ativo;
+      if(!dados.eu.configura){ inp.disabled = true; chk.disabled = true; }
+      inp.onfocus = function(){ editando = true; };
+      inputs[c.status] = { inp:inp, chk:chk };
+      tb.appendChild(el('tr', null, [ el('td', { text:c.rotulo }), el('td', null, [inp, ' min']), el('td', null, [el('label', null, [chk, ' alertar'])]) ]));
+    });
+    card.appendChild(tb);
+    if(dados.eu.configura){
+      var msg = el('span', { cls:'muted' });
+      var salvar = el('button', { cls:'btn btn-green', text:'Salvar limites', style:'margin-top:12px' });
+      salvar.onclick = function(){
+        var lim = {};
+        for(var k in inputs) lim[k] = { minutos: Number(inputs[k].inp.value), ativo: inputs[k].chk.checked };
+        salvar.disabled = true; msg.textContent = 'Salvando…';
+        chamar({ acao:'config', limites:lim }).then(function(j){
+          salvar.disabled = false;
+          if(j.ok){ msg.className = 'ok'; msg.textContent = ' Salvo. Vale a partir da próxima rodada (1 min).'; editando = false; carregar(); }
+          else { msg.className = 'err'; msg.textContent = ' ' + (j.erro || 'Não salvou.'); }
+        });
+      };
+      card.appendChild(el('div', { cls:'row' }, [salvar, msg]));
+    }
+    areaConfig.appendChild(card);
+  }
+
+  function renderExt(){
+    areaExt.innerHTML = '';
+    var card = el('div', { cls:'card' });
+    card.appendChild(el('h2', { text:'🧩 Alerta dentro da aba da Machine (extensão do Chrome)' }));
+    var link = el('a', { href:'/extensao-alertas.zip', download:'', text:'Baixar a extensão (.zip)' });
+    var ol = el('ol');
+    [ [ 'Baixe: ', link, ' e descompacte numa pasta que não vai ser apagada.' ],
+      [ 'No Chrome abra ', el('code', { text:'chrome://extensions' }), ' e ligue o "Modo do desenvolvedor" (canto direito).' ],
+      [ 'Clique em "Carregar sem compactação" e escolha a pasta descompactada.' ],
+      [ 'Abra o painel Gâmi logado uma vez nesse Chrome. A extensão pega a sessão sozinha.' ],
+      [ 'Pronto: na aba da Machine aparece o quadro de atrasos no canto, com som quando chegar um novo.' ]
+    ].forEach(function(p){ ol.appendChild(el('li', null, p)); });
+    card.appendChild(ol);
+    areaExt.appendChild(card);
+  }
+
+  function carregar(){
+    chamar({ acao:'listar' }).then(function(j){
+      if(!j.ok){
+        app.innerHTML = '';
+        app.appendChild(el('div', { cls:'gate', text: j.erro || 'Não consegui carregar os alertas.' }));
+        return;
+      }
+      dados = j;
+      if(!app.contains(areaLista)){ app.innerHTML = ''; [areaAviso, areaLista, areaConfig, areaExt].forEach(function(a){ app.appendChild(a); }); renderExt(); }
+      renderAviso(); renderLista(); renderConfig();
+    }).catch(function(){ /* rede: tenta na próxima */ });
+  }
+  carregar();
+  setInterval(carregar, 30000);
+})();
+</script>
+</body>
+</html>
