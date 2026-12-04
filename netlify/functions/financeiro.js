@@ -442,6 +442,15 @@ if(HOJE){
   Object.keys(HOJE.acoes).forEach(k => { if(ACOES[k]) throw new Error('Ação duplicada: ' + k); if(!HOJE.perm[k]) throw new Error('Ação sem permissão: ' + k); ACOES[k] = HOJE.acoes[k]; PERM[k] = HOJE.perm[k]; });
 }
 
+// ---------- v17: PRUMO (feed automático só-leitura: saques dos motoboys, recargas, contas a pagar e a receber)
+// Mostrado lado a lado para conferência; não grava nada nos fin_*. Trava = a mesma da FLYP.
+let PRUMO = null;
+try { PRUMO = require('../lib/fin-acoes-prumo')({ rpc, restMain, svcMain, ErroUsuario, dataOk, uuidOk }); }
+catch(e){ console.error('[financeiro] prumo indisponível:', e.message); }
+if(PRUMO){
+  Object.keys(PRUMO.acoes).forEach(k => { if(ACOES[k]) throw new Error('Ação duplicada: ' + k); if(!PRUMO.perm[k]) throw new Error('Ação sem permissão: ' + k); ACOES[k] = PRUMO.acoes[k]; PERM[k] = PRUMO.perm[k]; });
+}
+
 async function nomesPessoas(ids){
   const uniq = [...new Set(ids.filter(x => x && /^[A-Za-z0-9_\-]+$/.test(x)))];
   if(!uniq.length) return {};

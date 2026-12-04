@@ -160,6 +160,8 @@ window.initFinanceiro = async function(){
     var c = await api('contas'); F.contas = c.contas || [];
     F.flypPode = false;
     try { F.flypPode = (await api('flyp_pode')).pode === true; } catch(e){ F.flypPode = false; }  // trava própria (servidor)
+    F.prumoPode = false;
+    try { F.prumoPode = (await api('prumo_pode')).pode === true; } catch(e){ F.prumoPode = false; }  // mesma trava da FLYP (servidor)
   } catch(e){
     root.innerHTML = '<div class="fin-vazio" style="color:#C0392B">🔒 ' + esc(e.semAcesso ? 'Acesso restrito. Peça liberação ao administrador.' : e.message) + '</div>';
     return;
@@ -185,6 +187,8 @@ function menu(){
     { id: 'painel', t: '📊 Painel e relatórios', p: 'leitor', subs: [['painel', 'Painel'], ['ia_perguntar', '✨ Pergunte ao financeiro'], ['rel_dre', 'DRE gerencial'], ['rel_fluxo_diario', 'Fluxo diário'], ['rel_fluxo_mensal', 'Fluxo mensal'], ['rel_resultado', 'Resultado da operação']] },
     { id: 'alertas', t: '🚨 Alertas', p: 'leitor', subs: [['alertas', 'Alertas']] },
     { id: 'flyp', t: '🛵 FLYP', p: 'leitor', flyp: true, subs: [['flyp_resumo', 'Saques e recargas por dia'], ['flyp_lista', 'Transações'], ['flyp_importar', 'Importar da FLYP', 'conferente'], ['flyp_acessos', 'Quem vê e quem consultou', 'super']] },
+    // (04/12/2026) dados automáticos da Prumo, só para conferência: não substituem os lançamentos manuais
+    { id: 'prumo', t: '🟢 Prumo (conferência)', p: 'leitor', prumo: true, subs: [['prumo_semanal', 'Semanal por cidade'], ['prumo_mov', 'Saques, recargas e Pix'], ['prumo_pagar', 'Contas a pagar'], ['prumo_receber', 'Contas a receber'], ['prumo_leituras', 'Quem consultou', 'super']] },
     { id: 'cadastros', t: '🗂️ Cadastros', p: 'leitor', subs: [['pessoas', 'Pessoas e empresas'], ['plano', 'Plano de contas'], ['unidades', 'Unidades e centros de custo'], ['regras', 'Regras de extrato'], ['config', 'Contas, regras antifraude e acessos', 'gestor']] },
     { id: 'auditoria', t: '🔏 Auditoria', p: 'gestor', subs: [['auditoria', 'Registro permanente']] },
     { id: 'kamino', t: '🔎 Kamino (até 31/01)', p: 'leitor', subs: [['kmn_conferir', 'Conferir'], ['kmn_mudancas', 'O que mudou no Kamino'], ['kmn_sync', 'Sincronização']] }
@@ -192,7 +196,7 @@ function menu(){
   return M.map(function(a){
     a.subs = a.subs.filter(function(s){ return t(s[0]) && pode(s[2] || a.p); }).map(function(s){ return { id: s[0], t: s[1], fn: t(s[0]) }; });
     return a;
-  }).filter(function(a){ return pode(a.p) && a.subs.length && (!a.flyp || F.flypPode === true); });
+  }).filter(function(a){ return pode(a.p) && a.subs.length && (!a.flyp || F.flypPode === true) && (!a.prumo || F.prumoPode === true); });
 }
 function render(){
   var root = $('fin-root');
