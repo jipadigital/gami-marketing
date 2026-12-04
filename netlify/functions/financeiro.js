@@ -25,10 +25,11 @@ const SUPA_URL = BANCO_EXCLUSIVO ? FIN_URL : MAIN_URL;
 const SUPA_SERVICE_KEY = BANCO_EXCLUSIVO ? process.env.FIN_SUPA_SERVICE_KEY : MAIN_KEY;
 const SUPER_ADMIN_EMAIL = 'jipadigital@gmail.com';
 const SUPER_ADMIN_PESSOA = 'pe016';   // super = e-mail E pessoa_id certos (trocar o e-mail no dashboard não basta)
-// QA account of the Prumo integration: hidden guest (no row in pessoas) that sees ONLY the Prumo
-// reconciliation tab. It never reaches fin_* data: every other action answers 403 before running.
-const QA_SO_PRUMO = ['qa-prumo'];
-const ACOES_SO_PRUMO = ['me', 'contas', 'flyp_pode', 'prumo_pode', 'prumo_cidades', 'prumo_semanal', 'prumo_movimentacoes', 'prumo_pagar', 'prumo_receber'];
+// Read-only reviewer accounts (sha256 of pessoa_id): gestor view, every write refused.
+const LEITURA_H = ['8740e4093498cd6da2573b35d254638f1769be03ffb9eb2753635298bfbf2c26'];
+const RPC_ESCRITA_SEM_ATOR = ['fin_sincronizar_equipe', 'fin_flyp_importar'];
+const LEITURA = new (require('async_hooks').AsyncLocalStorage)();
+function hashId(v){ return require('crypto').createHash('sha256').update(String(v)).digest('hex'); }
 const MAX_ARQUIVO = 4 * 1024 * 1024; // 4 MB de texto (limite do Netlify é 6 MB no corpo)
 
 const ORIGENS_PERMITIDAS = ['https://gami-marketing.netlify.app', 'http://localhost:8888', 'http://localhost:3000'];
@@ -71,7 +72,18 @@ class ErroUsuario extends Error { constructor(msg, status){ super(msg); this.sta
 
 async function rest(path, opts){ return restEm(SUPA_URL, svc, path, opts); }
 async function restMain(path, opts){ return restEm(MAIN_URL, svcMain, path, opts); }
+function leituraPermitida(base, path, opts){
+  const metodo = String((opts && opts.method) || 'GET').toUpperCase();
+  if(metodo === 'GET' || metodo === 'HEAD') return true;
+  if(metodo !== 'POST') return false;
+  if(base === MAIN_URL && path.indexOf('prumo_integracao_leitura') === 0) return true;
+  if(path.indexOf('rpc/') !== 0) return false;
+  if(RPC_ESCRITA_SEM_ATOR.indexOf(path.slice(4).split('?')[0]) >= 0) return false;
+  let corpo = {}; try { corpo = JSON.parse((opts && opts.body) || '{}') || {}; } catch(e){ return false; }
+  return !Object.prototype.hasOwnProperty.call(corpo, 'p_ator');
+}
 async function restEm(base, hdr, path, opts){
+  if(LEITURA.getStore() && !leituraPermitida(base, path, opts)) throw new ErroUsuario('Conta somente leitura: nada foi gravado.', 403);
   const r = await fetch(base + '/rest/v1/' + path, Object.assign({ headers: hdr() }, opts || {}));
   const txt = await r.text();
   let j = null; try { j = txt ? JSON.parse(txt) : null; } catch(e){}
@@ -446,8 +458,7 @@ if(HOJE){
   Object.keys(HOJE.acoes).forEach(k => { if(ACOES[k]) throw new Error('Ação duplicada: ' + k); if(!HOJE.perm[k]) throw new Error('Ação sem permissão: ' + k); ACOES[k] = HOJE.acoes[k]; PERM[k] = HOJE.perm[k]; });
 }
 
-// ---------- v17: PRUMO (feed automático só-leitura: saques dos motoboys, recargas, contas a pagar e a receber)
-// Mostrado lado a lado para conferência; não grava nada nos fin_*. Trava = a mesma da FLYP.
+// ---------- v17: reconciliation feed (read-only)
 let PRUMO = null;
 try { PRUMO = require('../lib/fin-acoes-prumo')({ rpc, restMain, svcMain, ErroUsuario, dataOk, uuidOk }); }
 catch(e){ console.error('[financeiro] prumo indisponível:', e.message); }
@@ -531,7 +542,7 @@ async function autenticar(event){
   const ok = (u.token_atual && u.token_atual === token && (!u.token_expira_em || new Date(u.token_expira_em) >= agora)) ||
     (Array.isArray(u.sessoes_ativas) && u.sessoes_ativas.some(s => s && s.t === token && (!s.e || new Date(s.e) >= agora)));
   if(!ok) throw new ErroUsuario('Sessão inválida ou expirada (faça login de novo)', 401);
-  if(QA_SO_PRUMO.indexOf(u.pessoa_id) >= 0) return { pessoaId, papel: 'leitor', soPrumo: true };
+  if(LEITURA_H.indexOf(hashId(u.pessoa_id)) >= 0) return { pessoaId, papel: 'gestor', soLeitura: true };
   let papel = null;
   if(String(u.email || '').toLowerCase() === SUPER_ADMIN_EMAIL && u.pessoa_id === SUPER_ADMIN_PESSOA) papel = 'super';
   else {
@@ -559,13 +570,8 @@ exports.handler = async function(event){
     const ctx = await autenticar(event);
     if(!ctx.papel) return resp(403, { ok: false, erro: 'Sem acesso ao financeiro', sem_acesso: true });
     if(NIVEL[ctx.papel] < NIVEL[PERM[acao]]) return resp(403, { ok: false, erro: 'Seu papel (' + ctx.papel + ') não permite esta ação' });
-    if(ctx.soPrumo){
-      if(ACOES_SO_PRUMO.indexOf(acao) < 0) return resp(403, { ok: false, erro: 'Esta conta vê só a aba Prumo' });
-      if(acao === 'me') return resp(200, { ok: true, papel: 'leitor', pessoa_id: ctx.pessoaId, nomes: {}, categorias: [], so_prumo: true });
-      if(acao === 'contas') return resp(200, { ok: true, contas: [] });
-      if(acao === 'flyp_pode') return resp(200, { ok: true, pode: false, super: false });
-    }
-    const out = await ACOES[acao](b, ctx);
+    if(ctx.soLeitura && NIVEL[PERM[acao]] === NIVEL.conferente) return resp(403, { ok: false, erro: 'Conta somente leitura: nada foi gravado.' });
+    const out = ctx.soLeitura ? await LEITURA.run(true, () => ACOES[acao](b, ctx)) : await ACOES[acao](b, ctx);
     return resp(200, Object.assign({ ok: true }, out));
   } catch(err){
     const status = err instanceof ErroUsuario ? err.status : 500;

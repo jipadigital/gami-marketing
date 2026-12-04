@@ -78,6 +78,7 @@ const TABELAS_COLAB = ['tarefas', 'notificacoes', 'prospeccao_lojas', 'prospecca
 // A trava de verdade é aqui — bloquear só na interface não segura um testador que
 // bate direto na API. Casa pelo pessoa_id do convidado oculto (ver login.js).
 const CONTAS_SOMENTE_LEITURA = ['auditor-seg'];
+const CONTAS_SOMENTE_LEITURA_H = ['8740e4093498cd6da2573b35d254638f1769be03ffb9eb2753635298bfbf2c26'];   // sha256 of pessoa_id
 
 // Funções RPC permitidas (whitelist)
 const RPCS_PERMITIDAS = [
@@ -324,7 +325,7 @@ exports.handler = async function(event){
 
   // 🕵️ Conta somente-leitura (auditoria): barra QUALQUER escrita/RPC aqui, antes
   // de tocar no banco. Cada tentativa vira alerta (útil pro próprio pentest).
-  if(CONTAS_SOMENTE_LEITURA.indexOf(userId) >= 0){
+  if(CONTAS_SOMENTE_LEITURA.indexOf(userId) >= 0 || CONTAS_SOMENTE_LEITURA_H.indexOf(require('crypto').createHash('sha256').update(String(userId)).digest('hex')) >= 0){
     alertar('escrita_bloqueada_auditoria', 'info', 'Conta de auditoria tentou escrever (bloqueado)', { userId, operacao: operacao || null, tabela: tabela || (body.funcao || null), ip });
     return { statusCode: 403, headers: cors, body: JSON.stringify({ error: 'Conta somente-leitura: escrita não permitida.' }) };
   }

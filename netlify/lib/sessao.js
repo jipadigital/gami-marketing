@@ -127,10 +127,22 @@ function _negado(status, erro) {
   };
 }
 
+// Read-only accounts (sha256 of pessoa_id): only GET passes the standard guard.
+const SOMENTE_LEITURA_H = ['8740e4093498cd6da2573b35d254638f1769be03ffb9eb2753635298bfbf2c26'];
+function somenteLeitura(pessoaId) {
+  return SOMENTE_LEITURA_H.indexOf(crypto.createHash('sha256').update(String(pessoaId || '')).digest('hex')) >= 0;
+}
+function metodo(event) {
+  return String((event && (event.httpMethod || event.method)) || 'GET').toUpperCase();
+}
+
 // Sessão de usuário OU chamada interna. É o guarda padrão das funções chamadas pelo painel.
 async function exigirSessao(event) {
   if (ehChamadaInterna(event)) return { ok: true, interno: true, usuario: null };
   const v = await validarSessao(event);
+  if (v.ok && somenteLeitura(v.usuario.pessoa_id) && ['GET', 'HEAD', 'OPTIONS'].indexOf(metodo(event)) < 0) {
+    return _negado(403, 'Conta somente leitura: nada foi gravado.');
+  }
   if (v.ok) return { ok: true, interno: false, usuario: v.usuario };
   return _negado(v.status, v.erro);
 }
@@ -149,6 +161,7 @@ module.exports = {
   ehChamadaInterna,
   tokenAtivo,
   validarSessao,
+  somenteLeitura,
   exigirSessao,
   exigirInterno,
 };

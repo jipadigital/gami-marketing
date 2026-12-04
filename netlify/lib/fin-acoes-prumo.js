@@ -1,17 +1,5 @@
 // netlify/lib/fin-acoes-prumo.js
-// Read-only finance feed from the Prumo API (fin-api): driver withdrawals (weekly), company
-// top-ups and Pix, payables and receivables of each city. Shown for RECONCILIATION only: nothing
-// here writes into the manual fin_* data.
-//
-// Security:
-//  * visible to super, to every finance 'gestor' and to people released for the FLYP data
-//    (fin_flyp_acesso); a 'leitor' or 'conferente' needs that release (driver names + money).
-//  * the API key is read server-side from Supabase Vault through public.prumo_fin_api_chave()
-//    (service_role only); it never reaches the browser, the logs or git. Cached in memory 5 min.
-//  * every read is appended to public.prumo_integracao_leitura (append-only by trigger): who,
-//    which feed, which filters, how many rows, which HTTP status.
-//  * every input is validated against a fixed shape before it becomes a query parameter; the
-//    Prumo side validates again and rate-limits the key (120 calls/min).
+// Read-only reconciliation feed (fin-api). Nothing here writes into fin_* data.
 // ============================================================
 'use strict';
 
@@ -27,9 +15,7 @@ module.exports = function(h){
                  prumo_pagar: 'leitor', prumo_receber: 'leitor', prumo_leituras: 'super' };
 
   async function podeVer(ctx){
-    // who sees the Prumo tab: super, every finance 'gestor' (fin_acesso), the Prumo-only QA account,
-    // and whoever is released for the FLYP data (fin_flyp_acesso)
-    if(ctx.papel === 'super' || ctx.papel === 'gestor' || ctx.soPrumo === true) return true;
+    if(ctx.papel === 'super' || ctx.papel === 'gestor') return true;
     return (await rpc('fin_flyp_pode_ver', { p_pessoa: ctx.pessoaId })) === true;
   }
   async function exigir(ctx){ if(!(await podeVer(ctx))) throw new ErroUsuario('Sem acesso aos dados da Prumo', 403); }
