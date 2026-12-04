@@ -181,17 +181,17 @@ function telaLista(cfg){
     var f = F[cfg.estado] = F[cfg.estado] || Object.assign({ cidade: '', ini: '', fim: '' }, cfg.padrao || {});
     var corpoBase = function(){ return Object.assign({ cidade: f.cidade || null, ini: f.ini || null, fim: f.fim || null, limite: 200 }, cfg.corpo(f)); };
     el.innerHTML = NOTA + esqueleto(true);
-    var lista, j;
+    var lista, j, tot = null;
     try {
-      var r = await Promise.all([cidades(), consultar(cfg.acao, corpoBase())]);
-      lista = r[0]; j = r[1];
+      var r = await Promise.all([cidades(), consultar(cfg.acao, corpoBase()), cfg.totais ? cfg.totais(f).catch(function(){ return null; }) : null]);
+      lista = r[0]; j = r[1]; tot = r[2];
     } catch(e){ el.innerHTML = NOTA; var d = document.createElement('div'); el.appendChild(d); erroEm(d, e); return; }
     el.innerHTML = NOTA + '<div class="pf-barra"><select id="' + cfg.id + '-cid" aria-label="Cidade">' + optsCidades(lista, f.cidade) + '</select>' + cfg.filtros(f) +
       periodo(f, cfg.id, cfg.rotuloPeriodo) + '<button class="pf-bt" id="' + cfg.id + '-ok">Filtrar</button></div><div id="' + cfg.id + '-out"></div>';
     $(cfg.id + '-ok').onclick = function(){ f.cidade = $(cfg.id + '-cid').value; f.ini = $(cfg.id + '-ini').value; f.fim = $(cfg.id + '-fim').value; cfg.ler(f); T[cfg.tela](el); };
     var out = $(cfg.id + '-out'), linhas = [], soma = 0;
     function pintar(next){
-      var h = '<div class="pf-kpis">' + cfg.cards(linhas) + '</div>' + '<div class="pf-rodape"><span>' + linhas.length.toLocaleString('pt-BR') + (linhas.length === 1 ? ' linha' : ' linhas') + (next ? ' carregadas · os cards somam só as linhas carregadas' : '') + '</span><span>Soma <b>' + (cfg.temDirecao && soma < 0 ? '−' : '') + rs(Math.abs(soma)) + '</b>' + (cfg.temDirecao ? (soma < 0 ? ' de saída' : ' de entrada') : '') + '</span></div>';
+      var h = '<div class="pf-kpis">' + cfg.cards(linhas, tot, f) + '</div>' + '<div class="pf-rodape"><span>' + linhas.length.toLocaleString('pt-BR') + (linhas.length === 1 ? ' linha' : ' linhas') + (next ? (tot ? ' carregadas · saques e recargas concluídos somam o período inteiro; os outros cards, as linhas carregadas' : ' carregadas · os cards somam só as linhas carregadas') : '') + '</span><span>Soma <b>' + (cfg.temDirecao && soma < 0 ? '−' : '') + rs(Math.abs(soma)) + '</b>' + (cfg.temDirecao ? (soma < 0 ? ' de saída' : ' de entrada') : '') + '</span></div>';
       if(!linhas.length) h += '<div class="pf-tabela"><div class="pf-vazio">Nada encontrado com esse filtro.</div></div>';
       else h += '<div class="pf-tabela"><table><thead><tr>' + cfg.cab.map(function(c){ return '<th' + (c[1] ? ' class="n"' : '') + '>' + esc(c[0]) + '</th>'; }).join('') + '</tr></thead><tbody>' + linhas.map(cfg.linha).join('') + '</tbody></table></div>';
       if(next) h += '<div class="pf-mais"><button class="pf-bt sec" id="' + cfg.id + '-mais">Carregar mais 200</button></div>';
@@ -217,9 +217,17 @@ T.prumo_mov = telaLista({
   filtros: function(f){ return '<select id="pm-org" aria-label="Tipo"><option value="">Saques, recargas e Pix</option>' + ['saque', 'recarga', 'pix'].map(function(k){ return '<option value="' + k + '"' + (f.origem === k ? ' selected' : '') + '>' + ORIGEM[k] + '</option>'; }).join('') + '</select>'; },
   ler: function(f){ f.origem = $('pm-org').value; },
   corpo: function(f){ return { origem: f.origem || null }; },
-  cards: function(L){
-    var ok = function(r){ return r.status === 'concluido'; };
-    var sq = somar(L, function(r){ return r.origin === 'saque' && ok(r); }), rc = somar(L, function(r){ return r.origin === 'recarga' && ok(r); }),
+  totais: function(f){
+    if(!f.ini || !f.fim) return Promise.resolve(null);
+    return consultar('prumo_semanal', { cidade: f.cidade || null, ini: f.ini, fim: f.fim }).then(function(j){
+      var t = { saque: { q: 0, v: 0, t: 0 }, recarga: { q: 0, v: 0, t: 0 } };
+      (j.rows || []).forEach(function(r){ var x = r.source === 'prumo' && t[r.kind]; if(x){ x.q += n(r.count); x.v += n(r.amountCents); x.t += n(r.feeCents); } });
+      return t;
+    });
+  },
+  cards: function(L, tot, f){
+    var ok = function(r){ return r.status === 'concluido'; }, usa = function(k){ return tot && (!f.origem || f.origem === k); };
+    var sq = usa('saque') ? tot.saque : somar(L, function(r){ return r.origin === 'saque' && ok(r); }), rc = usa('recarga') ? tot.recarga : somar(L, function(r){ return r.origin === 'recarga' && ok(r); }),
         px = somar(L, function(r){ return r.origin === 'pix' && ok(r); }), rj = somar(L, function(r){ return r.status === 'rejeitado' || r.status === 'falha'; }),
         an = somar(L, function(r){ return r.status === 'em_andamento' || r.status === 'aberto'; });
     return kpi('Saques concluídos', rs(sq.v), conta(sq.q, 'saque', 'saques') + ' · taxa ' + rs(sq.t), '', 'sai') +
