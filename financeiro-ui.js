@@ -174,19 +174,20 @@ function menu(){
   var T = window._FIN_TELAS || {};
   var t = function(id){ return T[id] || TELAS_V1[id]; };
   var M = [
-    // (16/11/2026) a Cora não é integrada: as meninas SOBEM o extrato. Saldos (Painel e "Contas e saldos") saíram a pedido do dono.
+    // (04/12/2026) ordem do dia a dia: o que se usa todo dia primeiro, consulta depois, Kamino (temporário) por último
     { id: 'hoje', t: '☀️ Hoje', p: 'leitor', subs: [['hoje', 'O que fazer hoje']] },
-    { id: 'painel', t: '📊 Painel', p: 'leitor', subs: [['painel', 'Painel'], ['ia_perguntar', '✨ Pergunte ao financeiro'], ['fechamento', '✅ Fechamento do mês'], ['geral', 'Conferência do extrato no mês']] },
-    { id: 'kamino', t: '🔎 Conferência Kamino', p: 'leitor', subs: [['kmn_conferir', 'Conferir'], ['kmn_mudancas', 'O que mudou no Kamino'], ['kmn_sync', 'Sincronização']] },
-    { id: 'contas', t: '🏦 Extrato', p: 'leitor', subs: [['importar', 'Enviar extrato', 'conferente'], ['extrato', 'Conferência do extrato'], ['conciliacao', 'Conciliação']] },
-    { id: 'pagar', t: '💸 Pagar', p: 'leitor', subs: [['pagar_central', 'Central de pagamentos'], ['pagar_lista', 'Lista de pagamentos'], ['kmn_rec_pagar', '🔁 Recorrências'], ['entradas', 'Caixa de entrada']] },
-    { id: 'receber', t: '💰 Receber', p: 'leitor', subs: [['receber_dash', 'Central de recebimentos'], ['receber_lista', 'Cobranças'], ['kmn_rec_receber', '🔁 Recorrências']] },
-    { id: 'relatorios', t: '📈 Relatórios', p: 'leitor', subs: [['rel_dre', 'DRE gerencial'], ['rel_fluxo_diario', 'Fluxo diário'], ['rel_fluxo_mensal', 'Fluxo mensal'], ['rel_resultado', 'Resultado da operação']] },
+    { id: 'pagar', t: '💸 Pagar', p: 'leitor', subs: [['pagar_central', 'Central de pagamentos'], ['pagar_lista', 'Lista de pagamentos'], ['pagar_recorrencias', '🔁 Recorrências'], ['kmn_rec_pagar', '🔁 Do Kamino (a confirmar)'], ['entradas', 'Caixa de entrada']] },
+    { id: 'receber', t: '💰 Receber', p: 'leitor', subs: [['receber_dash', 'Central de recebimentos'], ['receber_lista', 'Cobranças'], ['receber_recorrencias', '🔁 Recorrências'], ['kmn_rec_receber', '🔁 Do Kamino']] },
+    // (16/11/2026) a Cora não é integrada: as meninas SOBEM o extrato
+    { id: 'contas', t: '🏦 Extrato', p: 'leitor', subs: [['importar', 'Enviar extrato', 'conferente'], ['extrato', 'Conferência do extrato'], ['conciliacao', 'Conciliação'], ['geral', 'Resumo do mês']] },
     { id: 'controles', t: '📋 Controles', p: 'leitor', subs: [['ctl_empresas', 'Empresas (semanal)'], ['ctl_creditos', 'Créditos'], ['pl_motoboy_semanal', 'Motoboys (semanal)'], ['pl_moto_novo', 'Motoboys novos'], ['pl_bag', 'Bags'], ['pl_camiseta', 'Camisetas'], ['pl_descontos', 'Descontos'], ['ctl_importar', 'Importar planilhas', 'conferente']] },
-    { id: 'flyp', t: '🛵 FLYP', p: 'leitor', flyp: true, subs: [['flyp_resumo', 'Saques e recargas por dia'], ['flyp_lista', 'Transações'], ['flyp_importar', 'Importar da FLYP', 'conferente'], ['flyp_acessos', 'Quem vê e quem consultou', 'super']] },
+    { id: 'fechamento', t: '✅ Fechamento', p: 'leitor', subs: [['fechamento', 'Fechamento do mês']] },
+    { id: 'painel', t: '📊 Painel e relatórios', p: 'leitor', subs: [['painel', 'Painel'], ['ia_perguntar', '✨ Pergunte ao financeiro'], ['rel_dre', 'DRE gerencial'], ['rel_fluxo_diario', 'Fluxo diário'], ['rel_fluxo_mensal', 'Fluxo mensal'], ['rel_resultado', 'Resultado da operação']] },
     { id: 'alertas', t: '🚨 Alertas', p: 'leitor', subs: [['alertas', 'Alertas']] },
+    { id: 'flyp', t: '🛵 FLYP', p: 'leitor', flyp: true, subs: [['flyp_resumo', 'Saques e recargas por dia'], ['flyp_lista', 'Transações'], ['flyp_importar', 'Importar da FLYP', 'conferente'], ['flyp_acessos', 'Quem vê e quem consultou', 'super']] },
     { id: 'cadastros', t: '🗂️ Cadastros', p: 'leitor', subs: [['pessoas', 'Pessoas e empresas'], ['plano', 'Plano de contas'], ['unidades', 'Unidades e centros de custo'], ['regras', 'Regras de extrato'], ['config', 'Contas, regras antifraude e acessos', 'gestor']] },
-    { id: 'auditoria', t: '🔏 Auditoria', p: 'gestor', subs: [['auditoria', 'Registro permanente']] }
+    { id: 'auditoria', t: '🔏 Auditoria', p: 'gestor', subs: [['auditoria', 'Registro permanente']] },
+    { id: 'kamino', t: '🔎 Kamino (até 31/01)', p: 'leitor', subs: [['kmn_conferir', 'Conferir'], ['kmn_mudancas', 'O que mudou no Kamino'], ['kmn_sync', 'Sincronização']] }
   ];
   return M.map(function(a){
     a.subs = a.subs.filter(function(s){ return t(s[0]) && pode(s[2] || a.p); }).map(function(s){ return { id: s[0], t: s[1], fn: t(s[0]) }; });
