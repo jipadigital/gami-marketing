@@ -1,4 +1,5 @@
 <!-- v33.62 - SEGURANCA (30/11/2026, varredura no banco): 3 views/MVs derivadas das corridas estavam LEGIVEIS pela chave publica: mv_motoboys_atividade (nome + TELEFONE de 1.382 motoboys), mv_empresas_atividade (2.656 clientes + faturamento) e machine_resumo_diario (receita diaria por cidade). Roteadas pelo proxy (_SUPA_SENSIVEL + TABELAS_LEITURA, com regra de valores). De quebra: os 13 relatorios rel_* e Top da rede liam machine_corridas com a chave publica e voltavam VAZIOS desde o R2 (28/10); agora vao pelo proxy e voltam a ter dado. Lock: docs/seguranca-fechar-machine-derivados.sql -->
+<!-- v33.72 - FATURAMENTO: card e tabela do DIA (ontem fechado x mesmo dia da semana passada, por cidade) - 04/12/2026 -->
 <!-- v33.71 - FATURAMENTO: so dias fechados. O dia de hoje (pela metade, pico a noite) saiu da conta; card vira "Mes ate ontem" e compara 1 a D-1 com o mesmo periodo do mes passado (pedido Carlos) - 04/12/2026 -->
 <!-- v33.70 - PROSPECCAO EM CAMPO (mapa): 💜 roxo agora = CREDITO PARADO: saldo >= R$ 20 e sem usar ha mais de 30 dias (cadastrou ha +30d e nunca pediu, OU parou de pedir ha +30d, ponto vermelho tambem vira roxo). Chip "💜 Credito parado" - 03/12/2026 -->
 <!-- v33.69 - PROSPECCAO EM CAMPO (mapa): 💜 ROXO = empresa que cadastrou, RECARREGOU credito na Machine e nunca pediu (saldo conferido 1x/dia pelo machine-saldo-sync-background, tabela fechada machine_empresas_saldo lida pelo proxy). Chip "💜 Tem credito" no filtro; popup mostra o saldo pra quem ve valores - 03/12/2026 -->
@@ -7035,12 +7036,40 @@ function _fatRender(root, dados){
   }
   function difHTML(v){ var cor=v>=0?'#1D9E75':'#E24B4A'; var sin=v>=0?'+':'−'; return '<span style="color:'+cor+'">'+sin+_fatMoeda(Math.abs(v))+'</span>'; }
 
+  // ===== O DIA (ontem, fechado) x mesmo dia da semana passada (04/12/2026, pedido do Carlos) =====
+  function _fatDiaISO(base, menos){ var t=Date.parse(base+'T12:00:00Z')-menos*86400000; return new Date(t).toISOString().slice(0,10); }
+  function _fatDiaLabel(iso){ var sem=['dom','seg','ter','qua','qui','sex','sáb'][new Date(iso+'T12:00:00Z').getUTCDay()]; return sem+' '+iso.slice(8,10)+'/'+iso.slice(5,7); }
+  function _fatValDia(slug, iso){ var dm=((diario[slug]||{})[iso.slice(0,7)])||{}; return dm[parseInt(iso.slice(8,10),10)]||0; }
+  var diaOntem=_fatDiaISO(_fatHoje,1), diaSemAnt=_fatDiaISO(_fatHoje,8);
+  var diaCities=cidades.map(function(c){ var cur=_fatValDia(c.slug,diaOntem), prev=_fatValDia(c.slug,diaSemAnt); return { nome:c.nome, cur:cur, prev:prev, dif:cur-prev, varp:pct(cur,prev) }; })
+    .filter(function(c){ return c.cur||c.prev; }).sort(function(a,b){ return b.cur-a.cur; });
+  var diaCurTot=diaCities.reduce(function(s,c){ return s+c.cur; },0), diaPrevTot=diaCities.reduce(function(s,c){ return s+c.prev; },0);
+  var diaVar=pct(diaCurTot, diaPrevTot);
+
   var html='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">'
+    + kcard(_fatMoeda(diaCurTot), 'Ontem ('+_fatDiaLabel(diaOntem)+')', _fatPctHTML(diaVar)+' vs '+_fatDiaLabel(diaSemAnt))
     + kcard(_fatMoeda(mtdCurTot), 'Mês até ontem ('+labCur+')', _fatPctHTML(mtdVar)+' vs mesmo período')
     + kcard(_fatMoeda(mtdPrevTot), 'Mesmo período mês passado', labPrev)
     + kcard(_fatMoeda(totMes[mesPrev]||0), _fatMesNome(mesPrev)+' (mês fechado)', '')
     + kcard(_fatMoeda(acumulado), 'Acumulado ('+meses.length+' meses)', '')
     + '</div>';
+
+  // --- O DIA por cidade: ontem x mesmo dia da semana passada ---
+  if(diaCities.length){
+    html+='<div style="font-size:13px;font-weight:700;color:var(--text);margin:4px 0 8px">🗓️ Dia · <b>'+_fatDiaLabel(diaOntem)+'</b> × <b>'+_fatDiaLabel(diaSemAnt)+'</b> (mesmo dia da semana passada)</div>'
+      + '<div style="overflow-x:auto;margin-bottom:16px"><table style="width:100%;border-collapse:collapse;font-size:13px">'
+      + '<tr style="color:var(--text3);text-align:right"><th style="text-align:left;padding:8px 10px">Cidade</th><th style="padding:8px 10px">'+_fatDiaLabel(diaSemAnt)+'</th><th style="padding:8px 10px">'+_fatDiaLabel(diaOntem)+'</th><th style="padding:8px 10px">Diferença</th><th style="padding:8px 10px">Variação</th></tr>';
+    diaCities.forEach(function(c){
+      html+='<tr style="border-top:1px solid var(--border);text-align:right"><td style="text-align:left;padding:8px 10px;color:var(--text);font-weight:600">'+_fatEsc(c.nome)+'</td>'
+        +'<td style="padding:8px 10px;color:var(--text2)">'+_fatMoeda(c.prev)+'</td>'
+        +'<td style="padding:8px 10px;color:var(--text)">'+_fatMoeda(c.cur)+'</td>'
+        +'<td style="padding:8px 10px">'+difHTML(c.dif)+'</td>'
+        +'<td style="padding:8px 10px">'+_fatPctHTML(c.varp)+'</td></tr>';
+    });
+    html+='<tr style="border-top:2px solid var(--border);text-align:right;font-weight:800"><td style="text-align:left;padding:10px">TOTAL</td>'
+      +'<td style="padding:10px">'+_fatMoeda(diaPrevTot)+'</td><td style="padding:10px">'+_fatMoeda(diaCurTot)+'</td><td style="padding:10px">'+difHTML(diaCurTot-diaPrevTot)+'</td><td style="padding:10px">'+_fatPctHTML(diaVar)+'</td></tr>'
+      +'</table></div>';
+  }
 
   // --- Comparação do mês até agora, POR CIDADE (o pedido: 01–D × 01–D mês passado) ---
   html+='<div style="font-size:13px;font-weight:700;color:var(--text);margin:4px 0 8px">📅 Mês até ontem (dias fechados) · <b>'+labCur+'</b> × <b>'+labPrev+'</b></div>'
