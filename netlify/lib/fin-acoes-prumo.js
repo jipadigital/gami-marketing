@@ -4,8 +4,8 @@
 // here writes into the manual fin_* data.
 //
 // Security:
-//  * same lock as the FLYP data (super, or a person released in fin_flyp_acesso): it is the same
-//    sensitivity (driver names + money). Having a finance role is not enough.
+//  * visible to super, to every finance 'gestor' and to people released for the FLYP data
+//    (fin_flyp_acesso); a 'leitor' or 'conferente' needs that release (driver names + money).
 //  * the API key is read server-side from Supabase Vault through public.prumo_fin_api_chave()
 //    (service_role only); it never reaches the browser, the logs or git. Cached in memory 5 min.
 //  * every read is appended to public.prumo_integracao_leitura (append-only by trigger): who,
@@ -27,7 +27,9 @@ module.exports = function(h){
                  prumo_pagar: 'leitor', prumo_receber: 'leitor', prumo_leituras: 'super' };
 
   async function podeVer(ctx){
-    if(ctx.papel === 'super' || ctx.soPrumo === true) return true;
+    // who sees the Prumo tab: super, every finance 'gestor' (fin_acesso), the Prumo-only QA account,
+    // and whoever is released for the FLYP data (fin_flyp_acesso)
+    if(ctx.papel === 'super' || ctx.papel === 'gestor' || ctx.soPrumo === true) return true;
     return (await rpc('fin_flyp_pode_ver', { p_pessoa: ctx.pessoaId })) === true;
   }
   async function exigir(ctx){ if(!(await podeVer(ctx))) throw new ErroUsuario('Sem acesso aos dados da Prumo', 403); }
