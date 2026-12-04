@@ -64,7 +64,7 @@ module.exports = function(h){
     // 7) pagos sem comprovante
     r.comprovantes = { pendencias: await contar('fin_v_lanc?' + fU + 'da_plataforma=is.true&tipo=eq.pagar&status=eq.pago&data_pagamento=gte.' + ini + '&data_pagamento=lte.' + fim + '&anexos=eq.0&select=id') };
     // 8) alertas abertos até o fim do mês ligados à cidade (pela conta bancária ou pelo lançamento)
-    const abertos = await lerTodos('fin_alertas?status=eq.aberto&criado_em=lte.' + fim + 'T23:59:59-03:00&select=id,conta_id,lancamento_id', 5000);
+    const abertos = await lerTodos('fin_alertas?status=eq.aberto&kmn_lanc_id=is.null&regra=not.like.KMN_*&criado_em=lte.' + fim + 'T23:59:59-03:00&select=id,conta_id,lancamento_id', 5000);
     const lIds = [...new Set(abertos.filter(a => a.lancamento_id).map(a => a.lancamento_id))];
     const lDaCidade = new Set(lIds.length ? (await lerTodos('fin_lancamentos?' + fU + 'id=in.' + inIds(lIds) + '&select=id', 5000)).map(x => x.id) : []);
     r.alertas = { pendencias: abertos.filter(a => (a.conta_id && ids.indexOf(a.conta_id) >= 0) || (a.lancamento_id && lDaCidade.has(a.lancamento_id))).length };

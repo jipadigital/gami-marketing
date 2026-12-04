@@ -685,7 +685,6 @@ T.painel = async function(el){
       clic('pn-k3', kpi('A receber atrasado', moeda(A.receber.atrasado), n(A.receber.atrasado) ? '#C0392B' : '', A.receber.qtd_atrasado + ' cobrança(s) · ver')) +
       clic('pn-k4', kpi('A receber 7 dias', moeda(A.receber.semana), '#1D9E75', 'hoje ' + moeda(A.receber.hoje))) +
       (p.entradas_pendentes ? kpi('Caixa de entrada', String(p.entradas_pendentes), '#D68910', 'documento(s) esperando lançamento') : '') + '</div>';
-    if(Hd && (Hd.pagar.qtd_atrasado || Hd.receber.qtd_atrasado)) h += '<div class="fin-sub pn-blk" style="font-size:12px">Os totais mostram só o que é lançado aqui. As contas antigas copiadas do Kamino (que lá ficaram sem baixa desde setembro) não entram nas contas: <a href="#" id="pn-hp">ver as do Kamino</a>.</div>';
     // contas a pagar lançadas aqui: clicar abre a conta (editar valor, dar baixa, anexar)
     var cp = p.contas_pagar || [];
     h += '<div class="fin-card pn-blk"><div class="fin-row" style="justify-content:space-between"><div><b style="font-size:13px">Contas a pagar</b><div class="fin-sub">Atrasadas e as que vencem nos próximos 15 dias. Clique para ver, editar o valor ou dar baixa.</div></div>' +
@@ -696,7 +695,6 @@ T.painel = async function(el){
           '<td><b>' + esc(x.pessoa_nome || x.descricao || '-') + '</b>' + chipRec(Object.assign({ status: 'pendente' }, x)) + (x.parcela_num ? ' <span class="fin-chip" style="background:var(--border)">' + x.parcela_num + '/' + x.parcela_total + '</span>' : '') + '<div class="fin-sub">' + esc([x.classificacao_nome, x.unidade_nome].filter(Boolean).join(' · ')) + '</div></td>' +
           '<td class="fin-num" style="font-weight:700">' + moeda(x.valor_final) + '</td></tr>';
       }).join('') + '</tbody></table>' : '<div class="fin-vazio">Nenhuma conta a pagar lançada aqui nos próximos 15 dias. Use <b>+ Novo pagamento</b>.</div>') + '</div>';
-    h += '<div id="pn-kmn"><div class="fin-vazio">Carregando conferência e alertas...</div></div>';
     h += '<div class="fin-grid2"><div class="fin-card"><b style="font-size:13px">Classificações mais utilizadas</b><div class="fin-sub">Mês atual x mês anterior (despesas por competência)</div>';
     var max = Math.max.apply(null, p.top_classificacoes.map(function(c){ return Math.max(n(c.atual), n(c.anterior)); }).concat([1]));
     h += p.top_classificacoes.length ? p.top_classificacoes.map(function(c, k){ return '<div style="margin-top:8px;font-size:12px"><div class="fin-row" style="justify-content:space-between"><span><b>' + (k + 1) + '</b> ' + esc(c.nome || '(Sem classificação)') + '</span><span class="fin-num"><b>' + moeda(c.atual) + '</b><br><span class="fin-sub">' + moeda(c.anterior) + '</span></span></div>' +

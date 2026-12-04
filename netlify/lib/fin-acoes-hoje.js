@@ -31,7 +31,7 @@ module.exports = function(h){
           .then(([cs, inativas]) => cs.filter(c => !/kamino/i.test(c.banco || '') && inativas.indexOf(c.unidade_id) < 0)), []),
         seguro(contar('fin_v_extrato?data=gte.' + d60 + '&status=in.(pendente,aguardando_2a,suspeito,divergente)&select=id'), 0),
         seguro(lerTodos('fin_extrato?data=gte.' + d30 + '&valor=lt.0&select=id,valor&order=id.asc', 20000), []),
-        seguro(lerTodos('fin_alertas?status=eq.aberto&select=severidade', 5000), []),
+        seguro(lerTodos('fin_alertas?status=eq.aberto&kmn_lanc_id=is.null&regra=not.like.KMN_*&select=severidade', 5000), []),   // sem os da cópia do Kamino
         seguro(contar('fin_ctl_v_registros?status=eq.ativo&or=(conf_status.is.null,conf_status.neq.ok)&data=gte.' + d14 + '&data=lte.' + hoje + '&select=id'), 0),
         seguro(contar('fin_entradas?status=eq.pendente&select=id'), 0),
         // (v16) recorrências do Kamino ainda sem decisão (confirmar como nossa ou descartar)

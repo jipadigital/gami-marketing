@@ -143,6 +143,8 @@ const ACOES = {
     const fim = dataOk(b.fim) || hojeISO();
     const ini = dataOk(b.ini) || (fim.slice(0, 8) + '01');
     const r = await rpc('fin_resumo', { p_ini: ini, p_fim: fim });
+    // (04/12) contagem de alertas sem os do Kamino
+    try { const al = await lerTodos('fin_alertas?status=eq.aberto&kmn_lanc_id=is.null&regra=not.like.KMN_*&select=severidade', 5000); const m = {}; al.forEach(a => { m[a.severidade] = (m[a.severidade] || 0) + 1; }); if(r) r.alertas = m; } catch(e){}
     return { ini, fim, resumo: r };
   },
 
@@ -197,6 +199,8 @@ const ACOES = {
     else f.push('status=eq.' + (st.indexOf(b.status) >= 0 ? b.status : 'aberto'));
     if(['critico', 'alto', 'medio', 'baixo'].indexOf(b.severidade) >= 0) f.push('severidade=eq.' + b.severidade);
     const conta = uuidOk(b.conta_id); if(conta) f.push('conta_id=eq.' + conta);
+    // (04/12) do Kamino só vêm as recorrências: alertas da cópia do Kamino (KMN_*) não aparecem aqui
+    if(b.origem === 'kamino') f.push('or=(kmn_lanc_id.not.is.null,regra.like.KMN_*)'); else f.push('kmn_lanc_id=is.null&regra=not.like.KMN_*');
     const lista = await lerTodos('fin_alertas?select=*&' + f.join('&') + '&order=criado_em.desc', 3000);
     const ordem = { critico: 0, alto: 1, medio: 2, baixo: 3 };
     lista.sort((a, c) => (ordem[a.severidade] - ordem[c.severidade]) || (c.id - a.id));

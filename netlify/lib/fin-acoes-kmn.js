@@ -138,7 +138,7 @@ module.exports = function(h){
       };
       const [conf, alertas, mudancas, sync, inad, proximos] = await Promise.all([
         rpc('fin_kmn_resumo', { p_tipo: 'pagar', p_campo: 'pagamento', p_ini: menos(29), p_fim: hoje }),
-        rest('fin_alertas?status=eq.aberto&select=severidade').then(r => r.data || []),
+        rest('fin_alertas?status=eq.aberto&or=(kmn_lanc_id.not.is.null,regra.like.KMN_*)&select=severidade').then(r => r.data || []),
         contar('fin_kmn_versoes?versao=gt.1&visto_em=gte.' + menos(6) + 'T00:00:00-03:00&select=id'),
         rest('fin_kmn_sync?select=chave,ultimo_ok,ultimo_erro,ultimo_erro_em').then(r => r.data || []),
         rest('fin_kmn_v_rec_receber?atrasadas=gt.0&select=unidade,total_atrasado', { headers: svc({ 'Range-Unit': 'items', Range: '0-4999' }) }).then(r => r.data || []),
