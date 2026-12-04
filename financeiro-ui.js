@@ -121,14 +121,21 @@ function css(){
     '.fin-sub{font-size:11px;color:var(--text3)}',
     '.fin-grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:640px){.fin-grid2{grid-template-columns:1fr}}',
     '.fin-bar{height:8px;border-radius:4px;background:var(--border);overflow:hidden}.fin-bar>i{display:block;height:100%;background:#1D9E75}',
-    // conferência: visão separada, ligada por botão
-    '.fin-prumo-liga{display:flex;justify-content:flex-end;margin:0 0 10px}',
-    '.fin-prumo-bt{padding:8px 14px;border-radius:20px;border:1.5px solid #1D9E75;background:transparent;color:#1D9E75;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}',
-    '.fin-prumo-faixa{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#0F5C45;color:#fff;border-radius:12px;padding:12px 16px;margin:0 0 14px}',
-    '.fin-prumo-faixa b{font-size:14px}.fin-prumo-faixa span{font-size:12px;opacity:.85}',
-    '.fin-prumo-faixa .fin-prumo-bt{border-color:#fff;color:#fff}',
-    '#fin-root.fin-modo-prumo{border:3px solid #1D9E75;border-radius:14px;padding:12px;background:rgba(29,158,117,.05)}',
-    '#fin-root.fin-modo-prumo .fin-subtab.on{border-bottom-color:#1D9E75}'
+    '.fin-prumo-liga{display:flex;justify-content:flex-end;margin:0 0 12px}',
+    '.fin-prumo-bt{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--border2);background:var(--surface);color:var(--text);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;transition:border-color .15s,color .15s}',
+    '.fin-prumo-bt:hover{border-color:#0E7AB8;color:#0E7AB8}',
+    '.fin-prumo-bt i{width:8px;height:8px;border-radius:50%;background:#1AB8F0}',
+    '.fin-prumo-faixa{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin:0 0 4px}',
+    '.fin-prumo-faixa b{display:block;font-size:16px;font-weight:700;color:var(--text);margin:4px 0 2px}',
+    '.fin-prumo-faixa span{font-size:12.5px;color:var(--text2)}',
+    '.fin-prumo-faixa .fin-prumo-tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:#0E7AB8;background:#E6F6FE;border-radius:999px;padding:2px 9px}',
+    '[data-theme="dark"] .fin-prumo-faixa .fin-prumo-tag{color:#4FC3F0;background:rgba(26,184,240,.14)}',
+    '#fin-root.fin-modo-prumo .fin-tabs{display:none}',
+    '#fin-root.fin-modo-prumo .fin-subtabs{gap:4px;margin:0 0 16px;border-bottom:1px solid var(--border)}',
+    '#fin-root.fin-modo-prumo .fin-subtab{padding:12px 14px 10px;font-size:13px;font-weight:600;color:var(--text2);border-bottom:2px solid transparent;margin-bottom:-1px}',
+    '#fin-root.fin-modo-prumo .fin-subtab:hover{color:var(--text)}',
+    '#fin-root.fin-modo-prumo .fin-subtab.on{color:#0E7AB8;border-bottom-color:#0E7AB8}',
+    '[data-theme="dark"] #fin-root.fin-modo-prumo .fin-subtab.on{color:#4FC3F0;border-bottom-color:#4FC3F0}'
   ].join('\n');
   document.head.appendChild(s);
 }
@@ -163,13 +170,14 @@ window.initFinanceiro = async function(){
   var root = $('fin-root'); if(!root) return;
   root.innerHTML = '<div class="fin-vazio">Carregando...</div>';
   try {
-    var j = await api('me');
+    try { if(sessionStorage.getItem('fin_modo_prumo') === '1' && window._FIN_PRUMO_PRE) window._FIN_PRUMO_PRE(); } catch(x){}
+    var r = await Promise.all([api('me'), api('contas'),
+      api('flyp_pode').then(function(x){ return x.pode === true; }, function(){ return false; }),
+      api('prumo_pode').then(function(x){ return x.pode === true; }, function(){ return false; })]);
+    var j = r[0];
     F.papel = j.papel; F.nomes = j.nomes || {}; F.categorias = j.categorias || [];
-    var c = await api('contas'); F.contas = c.contas || [];
-    F.flypPode = false;
-    try { F.flypPode = (await api('flyp_pode')).pode === true; } catch(e){ F.flypPode = false; }  // trava própria (servidor)
-    F.prumoPode = false;
-    try { F.prumoPode = (await api('prumo_pode')).pode === true; } catch(e){ F.prumoPode = false; }  // trava no servidor
+    F.contas = r[1].contas || [];
+    F.flypPode = r[2]; F.prumoPode = r[3];
     try { F.modoPrumo = sessionStorage.getItem('fin_modo_prumo') === '1'; } catch(e){ F.modoPrumo = false; }
   } catch(e){
     root.innerHTML = '<div class="fin-vazio" style="color:#C0392B">🔒 ' + esc(e.semAcesso ? 'Acesso restrito. Peça liberação ao administrador.' : e.message) + '</div>';
@@ -212,6 +220,7 @@ function modoPrumo(){ return F.prumoPode === true && F.modoPrumo === true; }
 function trocarModo(liga){
   F['sub_' + (F.modoPrumo ? 'prumo' : 'normal')] = F.sub;
   F.modoPrumo = liga;
+  if(liga && window._FIN_PRUMO_PRE) window._FIN_PRUMO_PRE();
   F.sub = F['sub_' + (liga ? 'prumo' : 'normal')] || null; F.pagina = 0;
   try { sessionStorage.setItem('fin_modo_prumo', liga ? '1' : '0'); } catch(e){}
   render();
@@ -225,9 +234,9 @@ function render(){
   F.aba = atual[0].id; F.sub = atual[1].id;
   var mp = modoPrumo();
   root.classList.toggle('fin-modo-prumo', mp);
-  var topo = !mp ? (F.prumoPode === true ? '<div class="fin-prumo-liga"><button class="fin-prumo-bt" id="fin-prumo-on">🟢 Ver versão Prumo (conferência)</button></div>' : '')
-    : '<div class="fin-prumo-faixa"><div><b>🟢 Versão Prumo · conferência</b><br><span>Dados automáticos da Prumo, só leitura. Nada daqui é gravado no financeiro.</span></div>' +
-      '<button class="fin-prumo-bt" id="fin-prumo-off">← Voltar ao financeiro normal</button>' + '</div>';
+  var topo = !mp ? (F.prumoPode === true ? '<div class="fin-prumo-liga"><button class="fin-prumo-bt" id="fin-prumo-on"><i></i>Ver versão Prumo</button></div>' : '')
+    : '<div class="fin-prumo-faixa"><div><span class="fin-prumo-tag">Prumo · conferência</span><b>Dados da Prumo</b><span>Somente leitura. Nada daqui é gravado no financeiro.</span></div>' +
+      '<button class="fin-prumo-bt" id="fin-prumo-off">← Voltar ao financeiro</button></div>';
   root.innerHTML = topo + '<div class="fin-tabs">' + M.map(function(a){ return '<div class="fin-tab' + (a.id === F.aba ? ' on' : '') + '" data-aba="' + a.id + '">' + a.t + '</div>'; }).join('') +
     '<div style="flex:1"></div><span class="fin-sub" style="align-self:center">Você: <b>' + esc(nome(((typeof getUsuarioLogado === 'function') && getUsuarioLogado() || {}).id)) + '</b> · ' + esc({ super: 'Super admin', gestor: 'Gestor', conferente: 'Conferente', leitor: 'Leitura' }[F.papel] || F.papel) + '</span></div>' +
     (atual[0].subs.length > 1 ? '<div class="fin-subtabs">' + atual[0].subs.map(function(s){ return '<div class="fin-subtab' + (s.id === F.sub ? ' on' : '') + '" data-sub="' + s.id + '">' + esc(s.t) + '</div>'; }).join('') + '</div>' : '') +
