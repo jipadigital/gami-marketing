@@ -3,7 +3,7 @@
    Dados automáticos da Prumo, lidos pela API dela (só leitura): saques dos motoboys
    (semanal), recargas das empresas, Pix, contas a pagar e contas a receber de cada cidade.
    CONFERÊNCIA: nada daqui é gravado no financeiro nem substitui os lançamentos manuais.
-   A trava é TODA no servidor (mesma da FLYP); aqui só tela. Nada fica no navegador.
+   Visão separada (botão "Ver versão Prumo"); a trava é TODA no servidor. Nada fica no navegador.
    ============================================================ */
 (function(){
 'use strict';
@@ -26,7 +26,7 @@ var ST = {
 };
 function chip(s){ var x = ST[s] || [s || '-', '#7F8C8D']; return '<span class="fin-chip" style="color:' + x[1] + ';background:rgba(127,127,127,.12)">' + esc(x[0]) + '</span>'; }
 var ORIGEM = { saque: '💸 Saque do motoboy', recarga: '💰 Recarga da empresa', pix: '⚡ Pix' };
-var AVISO = '<div class="fin-aviso">🟢 <b>Conferência.</b> Dados automáticos da Prumo, só leitura. <b>Não substituem</b> os lançamentos manuais e nada daqui é gravado no financeiro. Toda consulta fica registrada (quem, quando, qual filtro).</div>';
+var AVISO = '<div class="fin-aviso"><b>Não substituem</b> os lançamentos manuais. Servem para conferir o histórico do financeiro com a Prumo. Toda consulta fica registrada (quem, quando, qual filtro).</div>';
 
 async function cidades(){
   if(F.prumoCidades) return F.prumoCidades;
@@ -164,7 +164,7 @@ T.prumo_leituras = async function(el){
   try {
     var lei = (await api('prumo_leituras')).leituras || [];
     out.innerHTML = '<div class="fin-card" style="overflow-x:auto"><div style="font-weight:700;font-size:13px;margin-bottom:4px">Quem consultou os dados da Prumo (últimas 200)</div>' +
-      '<div class="fin-sub" style="margin-bottom:8px">Quem vê: você (super) e quem estiver liberado em FLYP › Quem vê e quem consultou. Este registro não pode ser apagado nem alterado.</div>' +
+      '<div class="fin-sub" style="margin-bottom:8px">Quem vê: você (super), os gestores do financeiro e quem estiver liberado em FLYP › Quem vê e quem consultou. Este registro não pode ser apagado nem alterado.</div>' +
       (lei.length ? '<table class="fin-tbl"><thead><tr><th>Quando</th><th>Quem</th><th>O quê</th><th>Filtro</th><th style="text-align:right">Linhas</th><th>Resposta</th></tr></thead><tbody>' + lei.map(function(x){
         var fl = x.filtros || {};
         var filtro = [fl.cidade ? nomeCidade(fl.cidade, '') : '', fl.de ? dataBR(fl.de) + ' a ' + dataBR(fl.ate) : '', fl.situacao || '', fl.origem || ''].filter(Boolean).join(' · ');

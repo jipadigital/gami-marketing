@@ -120,7 +120,15 @@ function css(){
     '.fin-erro{background:rgba(192,57,43,.1);border:1px solid rgba(192,57,43,.4);border-radius:9px;padding:10px 12px;font-size:12px;margin:8px 0;color:#C0392B}',
     '.fin-sub{font-size:11px;color:var(--text3)}',
     '.fin-grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:640px){.fin-grid2{grid-template-columns:1fr}}',
-    '.fin-bar{height:8px;border-radius:4px;background:var(--border);overflow:hidden}.fin-bar>i{display:block;height:100%;background:#1D9E75}'
+    '.fin-bar{height:8px;border-radius:4px;background:var(--border);overflow:hidden}.fin-bar>i{display:block;height:100%;background:#1D9E75}',
+    // (04/12/2026) modo Prumo: visão separada, ligada por um botão; o financeiro normal não muda
+    '.fin-prumo-liga{display:flex;justify-content:flex-end;margin:0 0 10px}',
+    '.fin-prumo-bt{padding:8px 14px;border-radius:20px;border:1.5px solid #1D9E75;background:transparent;color:#1D9E75;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}',
+    '.fin-prumo-faixa{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#0F5C45;color:#fff;border-radius:12px;padding:12px 16px;margin:0 0 14px}',
+    '.fin-prumo-faixa b{font-size:14px}.fin-prumo-faixa span{font-size:12px;opacity:.85}',
+    '.fin-prumo-faixa .fin-prumo-bt{border-color:#fff;color:#fff}',
+    '#fin-root.fin-modo-prumo{border:3px solid #1D9E75;border-radius:14px;padding:12px;background:rgba(29,158,117,.05)}',
+    '#fin-root.fin-modo-prumo .fin-subtab.on{border-bottom-color:#1D9E75}'
   ].join('\n');
   document.head.appendChild(s);
 }
@@ -161,7 +169,8 @@ window.initFinanceiro = async function(){
     F.flypPode = false;
     try { F.flypPode = (await api('flyp_pode')).pode === true; } catch(e){ F.flypPode = false; }  // trava própria (servidor)
     F.prumoPode = false;
-    try { F.prumoPode = (await api('prumo_pode')).pode === true; } catch(e){ F.prumoPode = false; }  // mesma trava da FLYP (servidor)
+    try { F.prumoPode = (await api('prumo_pode')).pode === true; } catch(e){ F.prumoPode = false; }  // trava no servidor
+    try { F.modoPrumo = sessionStorage.getItem('fin_modo_prumo') === '1'; } catch(e){ F.modoPrumo = false; }
   } catch(e){
     root.innerHTML = '<div class="fin-vazio" style="color:#C0392B">🔒 ' + esc(e.semAcesso ? 'Acesso restrito. Peça liberação ao administrador.' : e.message) + '</div>';
     return;
@@ -188,7 +197,7 @@ function menu(){
     { id: 'alertas', t: '🚨 Alertas', p: 'leitor', subs: [['alertas', 'Alertas']] },
     { id: 'flyp', t: '🛵 FLYP', p: 'leitor', flyp: true, subs: [['flyp_resumo', 'Saques e recargas por dia'], ['flyp_lista', 'Transações'], ['flyp_importar', 'Importar da FLYP', 'conferente'], ['flyp_acessos', 'Quem vê e quem consultou', 'super']] },
     // (04/12/2026) dados automáticos da Prumo, só para conferência: não substituem os lançamentos manuais
-    { id: 'prumo', t: '🟢 Prumo (conferência)', p: 'leitor', prumo: true, subs: [['prumo_semanal', 'Semanal por cidade'], ['prumo_mov', 'Saques, recargas e Pix'], ['prumo_pagar', 'Contas a pagar'], ['prumo_receber', 'Contas a receber'], ['prumo_leituras', 'Quem consultou', 'super']] },
+    { id: 'prumo', t: '🟢 Prumo', p: 'leitor', prumo: true, subs: [['prumo_semanal', 'Semanal por cidade'], ['prumo_mov', 'Saques, recargas e Pix'], ['prumo_pagar', 'Contas a pagar'], ['prumo_receber', 'Contas a receber'], ['prumo_leituras', 'Quem consultou', 'super']] },
     { id: 'cadastros', t: '🗂️ Cadastros', p: 'leitor', subs: [['pessoas', 'Pessoas e empresas'], ['plano', 'Plano de contas'], ['unidades', 'Unidades e centros de custo'], ['regras', 'Regras de extrato'], ['config', 'Contas, regras antifraude e acessos', 'gestor']] },
     { id: 'auditoria', t: '🔏 Auditoria', p: 'gestor', subs: [['auditoria', 'Registro permanente']] },
     { id: 'kamino', t: '🔎 Kamino (até 31/01)', p: 'leitor', subs: [['kmn_conferir', 'Conferir'], ['kmn_mudancas', 'O que mudou no Kamino'], ['kmn_sync', 'Sincronização']] }
@@ -196,7 +205,18 @@ function menu(){
   return M.map(function(a){
     a.subs = a.subs.filter(function(s){ return t(s[0]) && pode(s[2] || a.p); }).map(function(s){ return { id: s[0], t: s[1], fn: t(s[0]) }; });
     return a;
-  }).filter(function(a){ return pode(a.p) && a.subs.length && (!a.flyp || F.flypPode === true) && (!a.prumo || F.prumoPode === true) && (!F.soPrumo || a.prumo); });
+  }).filter(function(a){ return pode(a.p) && a.subs.length && (!a.flyp || F.flypPode === true) && (!a.prumo || F.prumoPode === true) && (!!a.prumo === modoPrumo()); });
+}
+// (04/12/2026) modo Prumo = outra visão do financeiro, ligada e desligada por um botão. No modo normal a
+// tela é a de sempre (sem nada da Prumo); no modo Prumo só aparecem as telas da Prumo, com faixa verde.
+function modoPrumo(){ return F.soPrumo === true || (F.prumoPode === true && F.modoPrumo === true); }
+function trocarModo(liga){
+  if(F.soPrumo) return;
+  F['sub_' + (F.modoPrumo ? 'prumo' : 'normal')] = F.sub;
+  F.modoPrumo = liga;
+  F.sub = F['sub_' + (liga ? 'prumo' : 'normal')] || null; F.pagina = 0;
+  try { sessionStorage.setItem('fin_modo_prumo', liga ? '1' : '0'); } catch(e){}
+  render();
 }
 function render(){
   var root = $('fin-root');
@@ -205,12 +225,19 @@ function render(){
   var achar = function(sub){ for(var i = 0; i < M.length; i++) for(var k = 0; k < M[i].subs.length; k++) if(M[i].subs[k].id === sub) return [M[i], M[i].subs[k]]; return null; };
   var atual = achar(F.sub || F.aba) || achar('hoje') || achar('painel') || [M[0], M[0].subs[0]];
   F.aba = atual[0].id; F.sub = atual[1].id;
-  root.innerHTML = '<div class="fin-tabs">' + M.map(function(a){ return '<div class="fin-tab' + (a.id === F.aba ? ' on' : '') + '" data-aba="' + a.id + '">' + a.t + '</div>'; }).join('') +
+  var mp = modoPrumo();
+  root.classList.toggle('fin-modo-prumo', mp);
+  var topo = !mp ? (F.prumoPode === true ? '<div class="fin-prumo-liga"><button class="fin-prumo-bt" id="fin-prumo-on">🟢 Ver versão Prumo (conferência)</button></div>' : '')
+    : '<div class="fin-prumo-faixa"><div><b>🟢 Versão Prumo · conferência</b><br><span>Dados automáticos da Prumo, só leitura. Nada daqui é gravado no financeiro.</span></div>' +
+      (F.soPrumo ? '' : '<button class="fin-prumo-bt" id="fin-prumo-off">← Voltar ao financeiro normal</button>') + '</div>';
+  root.innerHTML = topo + '<div class="fin-tabs">' + M.map(function(a){ return '<div class="fin-tab' + (a.id === F.aba ? ' on' : '') + '" data-aba="' + a.id + '">' + a.t + '</div>'; }).join('') +
     '<div style="flex:1"></div><span class="fin-sub" style="align-self:center">Você: <b>' + esc(nome(((typeof getUsuarioLogado === 'function') && getUsuarioLogado() || {}).id)) + '</b> · ' + esc({ super: 'Super admin', gestor: 'Gestor', conferente: 'Conferente', leitor: 'Leitura' }[F.papel] || F.papel) + '</span></div>' +
     (atual[0].subs.length > 1 ? '<div class="fin-subtabs">' + atual[0].subs.map(function(s){ return '<div class="fin-subtab' + (s.id === F.sub ? ' on' : '') + '" data-sub="' + s.id + '">' + esc(s.t) + '</div>'; }).join('') + '</div>' : '') +
     '<div id="fin-corpo"></div>';
   root.querySelectorAll('.fin-tab').forEach(function(t){ t.onclick = function(){ var a = M.filter(function(x){ return x.id === t.getAttribute('data-aba'); })[0]; F.sub = a.subs[0].id; F.pagina = 0; render(); }; });
   root.querySelectorAll('.fin-subtab').forEach(function(t){ t.onclick = function(){ F.sub = t.getAttribute('data-sub'); F.pagina = 0; render(); }; });
+  if($('fin-prumo-on')) $('fin-prumo-on').onclick = function(){ trocarModo(true); };
+  if($('fin-prumo-off')) $('fin-prumo-off').onclick = function(){ trocarModo(false); };
   try { atual[1].fn($('fin-corpo')); } catch(e){ $('fin-corpo').innerHTML = '<div class="fin-erro">' + esc(e.message) + '</div>'; console.error(e); }
 }
 // a v2 usa os mesmos utilitários (um lugar só pra regra de tela, escape e chamada ao servidor)
