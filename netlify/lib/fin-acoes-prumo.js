@@ -27,7 +27,7 @@ module.exports = function(h){
                  prumo_pagar: 'leitor', prumo_receber: 'leitor', prumo_leituras: 'super' };
 
   async function podeVer(ctx){
-    if(ctx.papel === 'super') return true;
+    if(ctx.papel === 'super' || ctx.soPrumo === true) return true;
     return (await rpc('fin_flyp_pode_ver', { p_pessoa: ctx.pessoaId })) === true;
   }
   async function exigir(ctx){ if(!(await podeVer(ctx))) throw new ErroUsuario('Sem acesso aos dados da Prumo', 403); }

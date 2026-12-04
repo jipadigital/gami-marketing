@@ -156,7 +156,7 @@ window.initFinanceiro = async function(){
   root.innerHTML = '<div class="fin-vazio">Carregando...</div>';
   try {
     var j = await api('me');
-    F.papel = j.papel; F.nomes = j.nomes || {}; F.categorias = j.categorias || [];
+    F.papel = j.papel; F.nomes = j.nomes || {}; F.categorias = j.categorias || []; F.soPrumo = j.so_prumo === true;
     var c = await api('contas'); F.contas = c.contas || [];
     F.flypPode = false;
     try { F.flypPode = (await api('flyp_pode')).pode === true; } catch(e){ F.flypPode = false; }  // trava própria (servidor)
@@ -196,7 +196,7 @@ function menu(){
   return M.map(function(a){
     a.subs = a.subs.filter(function(s){ return t(s[0]) && pode(s[2] || a.p); }).map(function(s){ return { id: s[0], t: s[1], fn: t(s[0]) }; });
     return a;
-  }).filter(function(a){ return pode(a.p) && a.subs.length && (!a.flyp || F.flypPode === true) && (!a.prumo || F.prumoPode === true); });
+  }).filter(function(a){ return pode(a.p) && a.subs.length && (!a.flyp || F.flypPode === true) && (!a.prumo || F.prumoPode === true) && (!F.soPrumo || a.prumo); });
 }
 function render(){
   var root = $('fin-root');
