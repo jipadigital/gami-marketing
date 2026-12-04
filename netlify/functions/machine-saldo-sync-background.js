@@ -91,6 +91,9 @@ async function consultarTodos(itens) {
 }
 
 const nk = (s) => String(s || '').trim().toLowerCase();
+// Contas INTERNAS (da própria Gâmi/Juma, não são clientes): nunca entram no roxo (pedido do dono, 04/12/2026).
+// Ex.: "JUMA CAMPO GRANDE", "gami delivery teresina".
+const CONTA_INTERNA = /(g[aâ]mi|juma)/i;
 
 exports.handler = async (event) => {
   let agendado = false;
@@ -123,6 +126,7 @@ exports.handler = async (event) => {
       const vistos = new Set();
       porCidade[cidade] = [];
       const juntar = (o, ultimo) => {
+        if (CONTA_INTERNA.test(String(o.nome || ''))) return;
         const c = porNome.get(nk(o.nome));
         if (!c || String(c.status_empresa) !== 'A' || vistos.has(String(c.id))) return;
         vistos.add(String(c.id));
